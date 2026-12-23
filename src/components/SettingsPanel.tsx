@@ -60,7 +60,11 @@ export function SettingsPanel({
   const copy = UI_COPY[uiLocale];
   const isMcp = draft.provider === 'mcp';
   const apiProviderConfig =
-    draft.provider === 'otari' ? PROVIDER_DEFAULTS.otari : PROVIDER_DEFAULTS.openrouter;
+    draft.provider === 'otari'
+      ? PROVIDER_DEFAULTS.otari
+      : draft.provider === 'perplexity'
+        ? PROVIDER_DEFAULTS.perplexity
+        : PROVIDER_DEFAULTS.openrouter;
   const localMcpUrl = getLocalMcpEndpoint();
 
   const handleProviderChange = (provider: ModelProvider) => {
@@ -200,12 +204,13 @@ export function SettingsPanel({
             <label className="text-xs font-medium text-slate-300">
               {copy.settingsConnectionLabel}
             </label>
-            <div className="grid grid-cols-3 gap-1 bg-slate-900/70 p-1 rounded-xl border border-white/10">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-slate-900/70 p-1 rounded-xl border border-white/10">
               {(
                 [
-                  { id: 'mcp', label: 'MCP' },
-                  { id: 'openrouter', label: 'OpenRouter' },
                   { id: 'otari', label: 'Otari' },
+                  { id: 'openrouter', label: 'OpenRouter' },
+                  { id: 'perplexity', label: 'Perplexity' },
+                  { id: 'mcp', label: 'MCP' },
                 ] as const
               ).map((item) => {
                 const active = draft.provider === item.id;

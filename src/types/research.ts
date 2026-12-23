@@ -2,7 +2,7 @@ export type AgeProfile = 'elementary' | 'teen' | 'adult';
 
 export type ChannelType = 'read' | 'video' | 'practice';
 
-export type ModelProvider = 'openrouter' | 'otari' | 'mcp';
+export type ModelProvider = 'openrouter' | 'otari' | 'perplexity' | 'mcp';
 
 export interface ResearchChannel {
   type: ChannelType;

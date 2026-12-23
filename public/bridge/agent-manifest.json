@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "research_router_multiagent"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

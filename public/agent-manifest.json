@@ -1,96 +1,80 @@
 {
-  "spec": "cognizant-ai-labs/agentic-web",
-  "specVersion": "0.1.0",
-  "site": {
-    "name": "Learning Router",
-    "localizedName": "מנוע ניתוב למידה",
-    "locale": "en-US",
-    "direction": "ltr",
-    "supportedLocales": ["en", "he", "custom"],
-    "description": "Curiosity-driven Open Agentic Web learning router. Erases the opening question and direct answer internally and emits strictly 2 standalone concept cubes flanked by 3 age-adapted external learning channels each.",
-    "uiMode": "structured-board-only",
-    "chatFeedDisabled": true
+  "brand": "Learning Router",
+  "networks": [
+    {
+      "name": "research_router_multiagent",
+      "front_man": "research_router_orchestrator",
+      "hocon": "./research_router_multiagent.network.json",
+      "description": "Stateless 4-agent curiosity router that silently discards direct answers and emits strictly 2 orthogonal concepts with 3 age-adapted external learning channels each.",
+      "tags": [
+        "agentified-website",
+        "education",
+        "anti-offloading"
+      ],
+      "sample_queries": [
+        "Why do big cities get hotter than nearby villages?",
+        "How does an airplane stay in the air?",
+        "למה ערים גדולות מתחממות יותר מהכפרים?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1",
+    "eu_router": "https://eu.api.otari.ai/api/v1",
+    "default_model": "alibaba/qwen3.8-flash"
   },
-  "policy": {
-    "antiOffloading": true,
-    "discardDirectAnswer": true,
-    "discardOpeningQuestion": true,
-    "zeroHistoryStatelessSessions": true,
-    "allowConversationalBubbles": false,
-    "allowSocraticHints": false,
-    "conceptsPerBoard": 2,
-    "channelsPerConcept": 3
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
   },
-  "mcp": {
-    "endpoint": "/mcp",
-    "protocolVersion": "2025-03-26",
-    "transport": "streamable-http",
-    "stateless": true,
-    "tools": ["route_learning_concepts", "list_curated_sources"]
+  "agent_mcp": {
+    "protocol": "learning-router-agent-mcp/v1",
+    "network": "research_router_multiagent",
+    "front_man": "research_router_orchestrator",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
   },
-  "inference": {
-    "mode": "mcp-or-visitor-byok",
-    "zeroBackendCost": true,
-    "supportedProviders": [
+  "theme": {
+    "primary": "#38bdf8"
+  },
+  "linking": {
+    "protocol": "learning-router-link/v1",
+    "exports": [
       {
-        "id": "mcp",
-        "label": "MCP (Model Context Protocol)",
-        "endpoint": "/mcp",
-        "apiKeyRequired": false
-      },
-      {
-        "id": "openrouter",
-        "label": "OpenRouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "defaultModel": "google/gemini-2.5-flash"
-      },
-      {
-        "id": "otari",
-        "label": "Otari",
-        "baseUrl": "https://api.otari.ai/api/v1",
-        "defaultModel": "openai/gpt-4o-mini"
+        "network": "research_router_multiagent",
+        "front_man": "research_router_orchestrator",
+        "aliases": [
+          "research_router_multiagent",
+          "research_router_orchestrator"
+        ],
+        "url": "research_router_multiagent"
       }
-    ]
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
   },
-  "network": {
-    "sourceHocon": "/networks/research_router.hocon",
-    "resolvedNetwork": "/networks/research_router.network.json",
-    "frontAgent": "research_router_front"
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
   },
   "actions": {
-    "script": "/site-actions.js",
-    "globalRenderHook": "window.renderResearchBoard",
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
     "agentTools": [
-      {
-        "name": "website_get_board_state",
-        "effect": "read",
-        "description": "Read active question, age profile, inquiry mode, and concept board."
-      },
-      {
-        "name": "website_render_research_board",
-        "effect": "write",
-        "description": "Render 2 concept cubes (A & B) with 3 external channels each via window.renderResearchBoard(payload)."
-      },
-      {
-        "name": "website_set_age_profile",
-        "effect": "write",
-        "description": "Switch age profile (elementary, teen, adult) to adapt the practice channel."
-      },
-      {
-        "name": "website_select_concept",
-        "effect": "write",
-        "description": "Select Concept A or B checkmark to decompose deeper."
-      },
-      {
-        "name": "website_route_question",
-        "effect": "write",
-        "description": "Route a learner question or conclusion through the anti-offloading decomposer."
-      }
+      "get_board_state",
+      "render_research_board",
+      "set_age_profile"
     ]
-  },
-  "sampleQueries": [
-    "למה ערים גדולות מתחממות יותר מהכפרים?",
-    "מה השעה?",
-    "מדבר 40 שנה"
-  ]
+  }
 }

@@ -1,0 +1,18 @@
+{
+  "protocol": "learning-router-link/v1",
+  "exports": [
+    {
+      "network": "research_router_multiagent",
+      "front_man": "research_router_orchestrator",
+      "aliases": [
+        "research_router_multiagent",
+        "research_router_orchestrator"
+      ],
+      "url": "research_router_multiagent"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

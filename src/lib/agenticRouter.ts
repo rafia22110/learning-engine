@@ -48,16 +48,49 @@ export const PROVIDER_DEFAULTS: Record<
   otari: {
     label: 'Otari',
     baseUrl: 'https://api.otari.ai/api/v1',
-    defaultModel: 'openai/gpt-4o-mini',
+    defaultModel: 'alibaba/qwen3.8-flash',
     suggestedModels: [
+      { id: 'alibaba/qwen3.8-flash', label: 'Qwen 3.8 Flash (Recommended on Otari)' },
       { id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini (via Otari)' },
-      { id: 'anthropic/claude-3-5-haiku-latest', label: 'Claude 3.5 Haiku (via Otari)' },
       { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash (via Otari)' },
     ],
-    keyPlaceholder: 'otari-...',
-    docsUrl: 'https://worldwideagenticweb.org',
+    keyPlaceholder: 'otk_...',
+    docsUrl: 'https://otari.ai',
+  },
+  perplexity: {
+    label: 'Perplexity Orchestrator',
+    baseUrl: 'https://api.perplexity.ai/orchestrator/v1',
+    defaultModel: 'google/gemini-3.5-flash',
+    suggestedModels: [
+      { id: 'google/gemini-3.5-flash', label: 'Google Gemini 3.5 Flash (Orchestrator)' },
+      { id: 'anthropic/claude-sonnet-5', label: 'Claude Sonnet 5 (Orchestrator)' },
+      { id: 'openai/gpt-5.6-terra', label: 'OpenAI GPT-5.6 Terra (Orchestrator)' },
+      { id: 'perplexity/auto', label: 'Perplexity Auto Router' },
+    ],
+    keyPlaceholder: 'pplx-...',
+    docsUrl: 'https://console.perplexity.ai',
   },
 };
+
+function resolveEffectiveBaseUrl(settings: ModelSettings): string {
+  const key = settings.apiKey.trim();
+  const raw = settings.baseUrl.trim().replace(/\/+$/, '');
+  if (settings.provider === 'otari') {
+    const isEu = key.startsWith('otk_v1_eu_');
+    let url = raw || (isEu ? 'https://eu.api.otari.ai/api/v1' : 'https://api.otari.ai/api/v1');
+    if (url.endsWith('/v1') && !url.endsWith('/api/v1')) {
+      url = `${url.slice(0, -3)}/api/v1`;
+    }
+    if (isEu && url.includes('api.otari.ai') && !url.includes('eu.api.otari.ai')) {
+      return 'https://eu.api.otari.ai/api/v1';
+    }
+    return url;
+  }
+  if (settings.provider === 'perplexity') {
+    return raw || 'https://api.perplexity.ai/orchestrator/v1';
+  }
+  return raw || PROVIDER_DEFAULTS[settings.provider === 'mcp' ? 'openrouter' : settings.provider].baseUrl;
+}
 
 export function getLocalMcpEndpoint(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
@@ -74,9 +107,11 @@ export function loadModelSettings(): ModelSettings {
       const provider: ModelProvider =
         parsed.provider === 'otari'
           ? 'otari'
-          : parsed.provider === 'mcp'
-            ? 'mcp'
-            : 'openrouter';
+          : parsed.provider === 'perplexity'
+            ? 'perplexity'
+            : parsed.provider === 'mcp'
+              ? 'mcp'
+              : 'openrouter';
       const fallbackProv = provider === 'mcp' ? 'openrouter' : provider;
       return {
         provider,
@@ -113,7 +148,13 @@ export function loadModelSettings(): ModelSettings {
 
 export function saveModelSettings(settings: ModelSettings): void {
   const provider: ModelProvider =
-    settings.provider === 'otari' ? 'otari' : settings.provider === 'mcp' ? 'mcp' : 'openrouter';
+    settings.provider === 'otari'
+      ? 'otari'
+      : settings.provider === 'perplexity'
+        ? 'perplexity'
+        : settings.provider === 'mcp'
+          ? 'mcp'
+          : 'openrouter';
   const fallbackProv = provider === 'mcp' ? 'openrouter' : provider;
   const sanitized: ModelSettings = {
     provider,
@@ -564,42 +605,24 @@ export async function routeViaMcpServer(
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 
-export async function routeViaVisitorModel(
-  input: string,
-  ageProfile: AgeProfile,
-  settings: ModelSettings,
-  language = 'en'
-): Promise<ResearchBoardPayload> {
-  if (settings.provider === 'mcp') {
-    return routeViaMcpServer(input, ageProfile, settings, language);
-  }
-  if (!settings.apiKey.trim()) {
-    throw new Error('NO_API_KEY');
-  }
-
-  const endpoint = `${settings.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-  const userMessage = `Fresh stateless learning session input: "${input}". Silently reason through the underlying scientific/conceptual principles, completely discard the direct answer, and output strictly 2 standalone curiosity concepts with 3 age-adapted external learning channels each.`;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${settings.apiKey.trim()}`,
-  };
-
-  if (settings.provider === 'openrouter') {
-    headers['HTTP-Referer'] = window.location.origin;
-    headers['X-Title'] = 'Learning Router (Open Agentic Web)';
-  }
-
+async function callVisitorChatTurn(
+  endpoint: string,
+  headers: Record<string, string>,
+  model: string,
+  systemPrompt: string,
+  userContent: string,
+  temperature = 0.25
+): Promise<string> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      model: settings.model || PROVIDER_DEFAULTS[settings.provider].defaultModel,
-      temperature: 0.25,
-      response_format: { type: 'json_object' },
+      model,
+      temperature,
+      max_tokens: 4096,
       messages: [
-        { role: 'system', content: buildSilentReasoningPrompt(ageProfile, language) },
-        { role: 'user', content: userMessage },
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userContent },
       ],
     }),
   });
@@ -624,8 +647,99 @@ export async function routeViaVisitorModel(
   if (!content) {
     throw new Error('Empty response from model provider.');
   }
+  return content;
+}
 
-  const parsed = extractJsonObject(content) as RawAgentResponse;
+export async function routeViaVisitorModel(
+  input: string,
+  ageProfile: AgeProfile,
+  settings: ModelSettings,
+  language = 'en'
+): Promise<ResearchBoardPayload> {
+  if (settings.provider === 'mcp') {
+    return routeViaMcpServer(input, ageProfile, settings, language);
+  }
+  if (!settings.apiKey.trim()) {
+    throw new Error('NO_API_KEY');
+  }
+
+  const resolvedBase = resolveEffectiveBaseUrl(settings);
+  const endpoint = `${resolvedBase}/chat/completions`;
+  const model = settings.model || PROVIDER_DEFAULTS[settings.provider].defaultModel;
+  const langLabel = language === 'he' ? 'Hebrew (עברית)' : language === 'en' ? 'English' : language;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${settings.apiKey.trim()}`,
+  };
+
+  if (settings.provider === 'openrouter') {
+    headers['HTTP-Referer'] = window.location.origin;
+    headers['X-Title'] = 'Learning Router (Open Agentic Web)';
+  }
+
+  // Stage 1: SolverAgent (internal only — completely discarded before output)
+  const solverRaw = await callVisitorChatTurn(
+    endpoint,
+    headers,
+    model,
+    `You are SolverAgent (INTERNAL ONLY — NEVER SHOWN TO THE USER). Analyze the learner input privately and return strict JSON only: {"direct_answer_summary":"...","spoiled_terms":["..."],"competing_angles":["..."],"underlying_principles":["..."]}.`,
+    `Learner input (${ageProfile}, ${langLabel}): "${input}".`
+  );
+  const solverData = extractJsonObject(solverRaw) as {
+    direct_answer_summary?: string;
+    spoiled_terms?: string[];
+    competing_angles?: string[];
+    underlying_principles?: string[];
+  };
+  const spoiledTerms = Array.isArray(solverData.spoiled_terms)
+    ? solverData.spoiled_terms.map((t) => String(t).trim().toLowerCase()).filter((t) => t.length >= 4)
+    : [];
+
+  // Stage 2: DecomposerAgent (Socratic Stripper — destroys direct answer, emits 6-8 neutral concepts)
+  const decomposerRaw = await callVisitorChatTurn(
+    endpoint,
+    headers,
+    model,
+    `You are DecomposerAgent (Socratic Stripper). DISCARD direct_answer_summary completely. Never use question marks (? or ؟), hints, or lecturing. Extract 6-8 standalone neutral foundational concepts in ${langLabel} (2-5 words each) covering distinct causal axes or competing hypotheses for ageProfile=${ageProfile}. Return strict JSON only: {"domain":"math|physics|biology|earth_space|history_geo|cs_tech|general","candidates":[{"title":"...","tag":"...","searchQuery":"..."}]}.`,
+    JSON.stringify({ original_input: input, solver_internal_analysis: solverData })
+  );
+  const decomposerData = extractJsonObject(decomposerRaw);
+
+  // Stage 3 & 4: SelectorAgent + Anti-Leak Guard (bounded 1 retry if any leak/question mark is caught)
+  let parsed: RawAgentResponse = {};
+  let feedback: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const selectorPrompt = buildSilentReasoningPrompt(ageProfile, language);
+    const selectorInput = JSON.stringify({
+      candidates_pool: decomposerData,
+      avoid_spoiled_terms: spoiledTerms,
+      ...(feedback.length > 0 ? { fix_these_violations: feedback, previous_attempt: parsed } : {}),
+    });
+
+    const selectorRaw = await callVisitorChatTurn(endpoint, headers, model, selectorPrompt, selectorInput);
+    parsed = extractJsonObject(selectorRaw) as RawAgentResponse;
+
+    const titleA = String(parsed.conceptA?.title || '').trim();
+    const titleB = String(parsed.conceptB?.title || '').trim();
+    const violations: string[] = [];
+    if (!titleA || !titleB) violations.push('Missing conceptA or conceptB.');
+    if (titleA && titleB && titleA.toLowerCase() === titleB.toLowerCase()) {
+      violations.push('conceptA and conceptB must be distinct orthogonal concepts.');
+    }
+    if (/[?؟]/.test(titleA) || /[?؟]/.test(titleB)) {
+      violations.push('Remove all Socratic question marks.');
+    }
+    const combined = `${titleA} ${titleB}`.toLowerCase();
+    for (const term of spoiledTerms) {
+      if (combined.includes(term)) {
+        violations.push(`Do not leak spoiled term: ${term}`);
+      }
+    }
+    if (violations.length === 0) break;
+    feedback = violations;
+  }
+
   if (!parsed?.conceptA || !parsed?.conceptB) {
     throw new Error('Model response missed conceptA or conceptB.');
   }
@@ -705,7 +819,8 @@ export async function testVisitorModelConnection(
     };
   }
 
-  const endpoint = `${settings.baseUrl.replace(/\/+$/, '')}/models`;
+  const resolvedBase = resolveEffectiveBaseUrl(settings);
+  const endpoint = `${resolvedBase}/models`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${settings.apiKey.trim()}`,
   };
