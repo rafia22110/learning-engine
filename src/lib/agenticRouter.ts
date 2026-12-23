@@ -816,14 +816,41 @@ export async function routeViaVisitorModel(
   const published = await loadPublishedAgentInstructions();
   const websiteTools = buildWebsiteOpenAITools();
 
+  // Capture current board titles so we NEVER silently re-render the exact same old cubes
+  let previousTitles: string[] = [];
+  if (typeof window !== 'undefined' && window.SiteActions?.getAction('website_get_board_state')) {
+    try {
+      const st = (await window.SiteActions.execute('website_get_board_state', {})) as {
+        previousConceptTitlesToReplace?: string[];
+      };
+      if (Array.isArray(st?.previousConceptTitlesToReplace)) {
+        previousTitles = st.previousConceptTitlesToReplace
+          .map((t) => String(t || '').trim().toLowerCase())
+          .filter(Boolean);
+      }
+    } catch {
+      // Ignore state read errors
+    }
+  }
+
+  const isStaleBoard = (candidate: ResearchBoardPayload): boolean => {
+    if (previousTitles.length < 2) return false;
+    const nextA = candidate.conceptA.title.trim().toLowerCase();
+    const nextB = candidate.conceptB.title.trim().toLowerCase();
+    return previousTitles.includes(nextA) && previousTitles.includes(nextB);
+  };
+
   // Stage 0: Front Agent (`research_router_orchestrator`) with grounded website_* tools
   const frontSystemPrompt =
     published.research_router_orchestrator ||
-    'You are the front orchestrator of Learning Router. Call website_get_board_state to read active ageProfile, then prepare 2 orthogonal concepts and call website_render_research_board.';
+    'You are the front orchestrator of Learning Router. Call website_get_board_state to read active ageProfile, then prepare 2 brand-new orthogonal concepts (NEVER repeating previousConceptTitlesToReplace) and call website_render_research_board.';
 
   const orchestratorMessages: ChatMessage[] = [
     { role: 'system', content: frontSystemPrompt },
-    { role: 'user', content: `Learner input (${ageProfile}, ${langLabel}): "${input}".` },
+    {
+      role: 'user',
+      content: `New learner question (${ageProfile}, ${langLabel}): "${input}". Generate 2 BRAND-NEW orthogonal concepts (do NOT repeat: ${previousTitles.join(', ') || 'none'}).`,
+    },
   ];
 
   let renderedFromTool: ResearchBoardPayload | null = null;
@@ -839,7 +866,10 @@ export async function routeViaVisitorModel(
       try {
         const directParsed = extractJsonObject(turn.content) as RawAgentResponse;
         if (directParsed?.conceptA && directParsed?.conceptB) {
-          return sanitizeBoardPayload(directParsed, ageProfile, language);
+          const sanitized = sanitizeBoardPayload(directParsed, ageProfile, language);
+          if (!isStaleBoard(sanitized)) {
+            return sanitized;
+          }
         }
       } catch {
         // Proceed to explicit 3-stage internal agent pipeline below
@@ -863,8 +893,16 @@ export async function routeViaVisitorModel(
 
       let toolResult: unknown = { ok: true };
       if (tc.function.name === 'website_render_research_board' && parsedArgs.conceptA && parsedArgs.conceptB) {
-        renderedFromTool = sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
-        toolResult = { ok: true, rendered: true, conceptA: renderedFromTool.conceptA.title, conceptB: renderedFromTool.conceptB.title };
+        const candidate = sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
+        if (!isStaleBoard(candidate)) {
+          renderedFromTool = candidate;
+          toolResult = { ok: true, rendered: true, conceptA: candidate.conceptA.title, conceptB: candidate.conceptB.title };
+        } else {
+          toolResult = {
+            ok: false,
+            error: 'Repeated previous concepts. Generate 2 BRAND-NEW orthogonal concepts derived from the learner question.',
+          };
+        }
       } else if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
         try {
           toolResult = await window.SiteActions.execute(tc.function.name, parsedArgs);
@@ -882,7 +920,6 @@ export async function routeViaVisitorModel(
     }
 
     if (renderedFromTool) {
-      // Send one final confirmation turn to complete the tool-call exchange cleanly
       try {
         await callVisitorChatTurnRaw(endpoint, headers, model, orchestratorMessages, websiteTools);
       } catch {
@@ -934,6 +971,7 @@ export async function routeViaVisitorModel(
     const selectorInput = JSON.stringify({
       candidates_pool: decomposerData,
       avoid_spoiled_terms: spoiledTerms,
+      do_not_repeat_previous_concepts: previousTitles,
       ...(feedback.length > 0 ? { fix_these_violations: feedback, previous_attempt: parsed } : {}),
     });
 

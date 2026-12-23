@@ -305,8 +305,10 @@ export default function App() {
               : selectedSideRef.current === 'B'
                 ? boardRef.current.conceptB.title
                 : null,
-          conceptA: boardRef.current.conceptA,
-          conceptB: boardRef.current.conceptB,
+          previousConceptTitlesToReplace: [
+            boardRef.current.conceptA.title,
+            boardRef.current.conceptB.title,
+          ],
         }),
         setAgeProfile: (age: AgeProfile) => handleAgeChange(age),
         selectConcept: (side: 'A' | 'B') => handleSelectConcept(side),
