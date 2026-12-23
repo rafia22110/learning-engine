@@ -1,0 +1,38 @@
+# Learning Router (מנוע ניתוב למידה) — Open Agentic Web Network
+# Complies with cognizant-ai-labs/agentic-web HOCON specification
+
+{
+  "llm_config": {
+    "mode": "visitor_byok_or_server_agent",
+    "providers": ["openrouter", "otari", "server_gemini"],
+    "response_format": "json_object",
+    "stateless_session": true
+  },
+  "commondefs": {
+    "silent_reasoning_directive": """
+      SILENT-REASONING CURIOSITY PROTOCOL (NON-NEGOTIABLE):
+      1. Silently understand the curiosity behind the learner's input and reason through the real scientific, mathematical, historical, or conceptual principles (thought materials).
+      2. COMPLETELY DISCARD THE DIRECT ANSWER / CONCLUSION that an AI would normally give.
+      3. NEVER chop raw surface words or character names from the user sentence. Output 2 genuine underlying concepts from internal thought materials that spark curiosity.
+      4. ZERO Socratic effort: no follow-up questions, no question marks (?), no hints, no lecturing, no opening question display, and zero session history.
+      5. Adapt ALL 3 external channels per concept (read, video, practice — 6 options total) strictly to the active age profile using curated educational allowlists.
+      6. Emit ONLY { conceptA, conceptB } to website_render_research_board, then wipe session memory completely.
+    """
+  },
+  "tools": [
+    {
+      "name": "learning_router_silent_agent",
+      "function": {
+        "description": "Stateless silent-reasoning curiosity learning agent that discards direct answers and emits strictly 2 foundational concepts and 6 age-adapted external learning channels."
+      },
+      "instructions": "${commondefs.silent_reasoning_directive}",
+      "tools": [
+        "website_get_board_state",
+        "website_render_research_board",
+        "website_set_age_profile",
+        "website_select_concept",
+        "website_route_question"
+      ]
+    }
+  ]
+}

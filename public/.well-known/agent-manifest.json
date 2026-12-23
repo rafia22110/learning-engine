@@ -1,0 +1,12 @@
+{
+  "spec": "cognizant-ai-labs/agentic-web",
+  "specVersion": "0.1.0",
+  "manifestUrl": "/agent-manifest.json",
+  "siteActionsUrl": "/site-actions.js",
+  "resolvedNetworkUrl": "/networks/research_router.network.json",
+  "policy": {
+    "antiOffloading": true,
+    "discardDirectAnswer": true,
+    "chatFeedDisabled": true
+  }
+}

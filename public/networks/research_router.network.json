@@ -1,0 +1,26 @@
+{
+  "spec": "cognizant-ai-labs/agentic-web",
+  "networkId": "learning_router",
+  "version": "2.0.0",
+  "frontAgent": "learning_router_silent_agent",
+  "llmConfig": {
+    "mode": "visitor_byok_or_server_agent",
+    "providers": ["openrouter", "otari", "server_gemini"],
+    "responseFormat": "json_object",
+    "statelessSession": true
+  },
+  "agents": [
+    {
+      "name": "learning_router_silent_agent",
+      "role": "silent-reasoning-curiosity-learning-agent",
+      "instructions": "SILENT-REASONING CURIOSITY PROTOCOL: Silently reason through the real scientific/mathematical/conceptual principles behind the input, then COMPLETELY DISCARD the direct answer. Never copy raw surface words or character names from the input, and never use Socratic questions or hints. Output strictly 2 genuine standalone concepts from internal thought materials with 3 age-gated curated external learning channels each (6 curiosity paths total) via website_render_research_board, then erase session memory completely.",
+      "allowedTools": [
+        "website_get_board_state",
+        "website_render_research_board",
+        "website_set_age_profile",
+        "website_select_concept",
+        "website_route_question"
+      ]
+    }
+  ]
+}

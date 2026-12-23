@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>בוט למידה אלפא — מנוע חקירה וניתוב מחקרי</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Heebo & Assistant -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@300;400;600;700&family=Heebo:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Heebo', 'Assistant', 'sans-serif'],
+                    },
+                    colors: {
+                        obsidian: '#060a12',
+                        navy: '#0b1220',
+                        glass: 'rgba(17, 25, 40, 0.65)',
+                        glassBorder: 'rgba(255, 255, 255, 0.08)',
+                        accentCyan: '#38bdf8',
+                        accentIndigo: '#818cf8',
+                        accentEmerald: '#10b981',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Heebo', 'Assistant', sans-serif;
+            background-color: #060a12;
+            background-image: 
+                radial-gradient(at 15% 15%, rgba(56, 189, 248, 0.09) 0px, transparent 50%),
+                radial-gradient(at 85% 20%, rgba(129, 140, 248, 0.08) 0px, transparent 50%),
+                radial-gradient(at 50% 85%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+            min-height: 100vh;
+            color: #f1f5f9;
+            overflow-x: hidden;
+        }
+
+        /* Liquid Glass Effect */
+        .liquid-glass {
+            background: rgba(15, 23, 42, 0.62);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45);
+        }
+
+        .liquid-glass-card {
+            background: rgba(20, 30, 52, 0.55);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .liquid-glass-card:hover {
+            background: rgba(30, 41, 69, 0.72);
+            border-color: rgba(56, 189, 248, 0.35);
+            transform: translateY(-2px);
+            box-shadow: 0 12px 30px -10px rgba(56, 189, 248, 0.18);
+        }
+
+        /* Hexagon badge styling */
+        .hex-badge {
+            clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
+        }
+
+        /* Subtle grid backdrop */
+        .bg-grid {
+            background-size: 40px 40px;
+            background-image: linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+        }
+
+        /* Toggle Switch */
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #10b981;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: rgba(16, 185, 129, 0.25);
+            border-color: rgba(16, 185, 129, 0.6);
+        }
+
+        /* Animations */
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 0.65; }
+            50% { opacity: 1; }
+        }
+        .fade-switch {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        .switching {
+            opacity: 0;
+            transform: scale(0.97);
+        }
+
+        /* Tooltip */
+        .tooltip-wrap:hover .tooltip-box {
+            opacity: 1;
+            visibility: visible;
+            transform: translateY(0);
+        }
+        .tooltip-box {
+            opacity: 0;
+            visibility: hidden;
+            transform: translateY(6px);
+            transition: all 0.2s ease;
+        }
+    </style>
+</head>
+<body class="bg-grid flex flex-col justify-between selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- Top Glassmorphic Header Bar -->
+    <header class="w-full px-4 sm:px-8 pt-4 pb-2 z-20">
+        <div class="max-w-7xl mx-auto liquid-glass rounded-2xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+            <!-- Brand & Shield Indicator -->
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                    <i data-lucide="shield-check" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-sm sm:text-base tracking-wide text-slate-100">בוט למידה אלפא</span>
+                        <span class="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-medium">
+                            מצב חקירה פרטי / מאובטח
+                        </span>
+                    </div>
+                    <p id="modeSubtitle" class="text-xs text-slate-400">ללא תשובות מוכנות • 2 מושגים ו-3 דלתות חקירה לכל אחד</p>
+                </div>
+            </div>
+
+            <!-- Scenario Quick Pills (Desktop) -->
+            <div class="hidden lg:flex items-center gap-1.5 bg-slate-900/50 p-1 rounded-xl border border-white/5">
+                <button onclick="loadScenario(0)" class="scenario-pill text-xs px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white" data-idx="0">ערים מתחממות</button>
+                <button onclick="loadScenario(1)" class="scenario-pill text-xs px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white" data-idx="1">מה השעה?</button>
+                <button onclick="loadScenario(2)" class="scenario-pill text-xs px-3 py-1.5 rounded-lg transition-all text-slate-300 hover:text-white" data-idx="2">מדבר 40 שנה</button>
+            </div>
+
+            <!-- Green Mode Toggle Switch -->
+            <div class="flex items-center gap-3">
+                <span id="toggleLabelText" class="text-xs font-medium text-emerald-300 hidden sm:inline">מצב חקירה (ללא תשובות)</span>
+                <button id="modeToggleBtn" onclick="toggleMode()" aria-label="החלף מצב חקירה" 
+                    class="relative w-14 h-7 rounded-full bg-emerald-500/25 border border-emerald-500/50 p-0.5 transition-all duration-300 flex items-center cursor-pointer">
+                    <span id="toggleKnob" class="w-5 h-5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-500/40 transform transition-transform duration-300 translate-x-0"></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Active Question Banner -->
+    <div class="w-full px-4 sm:px-8 mt-4 mb-2">
+        <div class="max-w-4xl mx-auto text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/60 border border-white/5 text-[11px] text-slate-400 mb-2">
+                <span class="w-1.5 h-1.5 rounded-full bg-sky-400 animate-pulse"></span>
+                שאלת המקור שפורקה לחקירה (התשובה הסופית הוסרה)
+            </div>
+            <h1 id="activeQuestionTitle" class="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight fade-switch">
+                למה ערים גדולות מתחממות יותר מהכפרים?
+            </h1>
+        </div>
+    </div>
+
+    <!-- Main Visual Grid: 3 Columns (Right Cards | 2 Center Cubes | Left Cards) -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 flex items-center">
+        <div id="visualGrid" class="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-center fade-switch">
+
+            <!-- Right Column: 3 External Research Doors for Concept A -->
+            <section class="lg:col-span-3 flex flex-col gap-3.5 order-2 lg:order-1">
+                <div class="flex items-center justify-between px-1">
+                    <span class="text-xs font-semibold text-sky-400 tracking-wide">דלתות חקירה • מושג א׳</span>
+                    <span class="text-[11px] text-slate-500">ללא רמזים</span>
+                </div>
+                <div id="cardsA" class="flex flex-col gap-3">
+                    <!-- Dynamically populated -->
+                </div>
+            </section>
+
+            <!-- Center Area: 2 Prominent Symmetric Concept Cubes -->
+            <section class="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 order-1 lg:order-2 my-2 lg:my-0">
+                
+                <!-- Concept Cube A -->
+                <div class="flex flex-col items-center gap-4">
+                    <div id="cubeA" class="w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-sky-400/50 relative overflow-hidden group">
+                        <!-- Ambient glow -->
+                        <div class="absolute -top-12 -right-12 w-32 h-32 bg-sky-500/10 rounded-full blur-2xl group-hover:bg-sky-500/20 transition-all"></div>
+                        
+                        <span class="text-[11px] uppercase tracking-widest text-sky-400/80 font-semibold mb-4">מושג א׳</span>
+                        
+                        <!-- Hexagonal Geometric Badge -->
+                        <div class="w-20 h-20 hex-badge bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-400/40 flex items-center justify-center mb-4 shadow-lg shadow-sky-900/30">
+                            <span class="text-xl font-extrabold text-sky-200 tracking-wider">DC-A</span>
+                        </div>
+                        
+                        <h2 id="conceptATitle" class="text-xl sm:text-2xl font-bold text-white leading-snug">
+                            אספלט וקרינה
+                        </h2>
+                        <p id="conceptATag" class="text-xs text-slate-400 mt-2">
+                            מרכיב פיזיקלי/סביבתי לחקירה
+                        </p>
+                    </div>
+                    <!-- Checkmark Select Button -->
+                    <button onclick="selectConcept('A')" title="בחר מושג א׳ והמשך לשלב הבא"
+                        class="w-12 h-12 rounded-full bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-400 hover:text-slate-950 flex items-center justify-center transition-all duration-200 shadow-lg shadow-emerald-900/20 hover:scale-105 cursor-pointer">
+                        <i data-lucide="check" class="w-6 h-6 stroke-[2.5]"></i>
+                    </button>
+                </div>
+
+                <!-- Concept Cube B -->
+                <div class="flex flex-col items-center gap-4">
+                    <div id="cubeB" class="w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-indigo-400/50 relative overflow-hidden group">
+                        <!-- Ambient glow -->
+                        <div class="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition-all"></div>
+                        
+                        <span class="text-[11px] uppercase tracking-widest text-indigo-400/80 font-semibold mb-4">מושג ב׳</span>
+                        
+                        <!-- Hexagonal Geometric Badge -->
+                        <div class="w-20 h-20 hex-badge bg-gradient-to-br from-indigo-500/20 to-purple-500/20 border border-indigo-400/40 flex items-center justify-center mb-4 shadow-lg shadow-indigo-900/30">
+                            <span class="text-xl font-extrabold text-indigo-200 tracking-wider">DC-B</span>
+                        </div>
+                        
+                        <h2 id="conceptBTitle" class="text-xl sm:text-2xl font-bold text-white leading-snug">
+                            תנועת אוויר (אוורור)
+                        </h2>
+                        <p id="conceptBTag" class="text-xs text-slate-400 mt-2">
+                            מרכיב מערכתי/תנועתי לחקירה
+                        </p>
+                    </div>
+                    <!-- Checkmark Select Button -->
+                    <button onclick="selectConcept('B')" title="בחר מושג ב׳ והמשך לשלב הבא"
+                        class="w-12 h-12 rounded-full bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-400 hover:text-slate-950 flex items-center justify-center transition-all duration-200 shadow-lg shadow-emerald-900/20 hover:scale-105 cursor-pointer">
+                        <i data-lucide="check" class="w-6 h-6 stroke-[2.5]"></i>
+                    </button>
+                </div>
+
+            </section>
+
+            <!-- Left Column: 3 External Research Doors for Concept B -->
+            <section class="lg:col-span-3 flex flex-col gap-3.5 order-3">
+                <div class="flex items-center justify-between px-1">
+                    <span class="text-xs font-semibold text-indigo-400 tracking-wide">דלתות חקירה • מושג ב׳</span>
+                    <span class="text-[11px] text-slate-500">ללא רמזים</span>
+                </div>
+                <div id="cardsB" class="flex flex-col gap-3">
+                    <!-- Dynamically populated -->
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- Bottom Control Dock -->
+    <footer class="w-full px-4 sm:px-8 pb-5 pt-2 z-20">
+        <div class="max-w-4xl mx-auto flex flex-col gap-3">
+            
+            <!-- Help Tooltip Row -->
+            <div class="flex justify-center">
+                <div class="tooltip-wrap relative inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 cursor-help transition-colors">
+                    <span class="w-5 h-5 rounded-full bg-slate-800 border border-white/10 flex items-center justify-center text-[11px] font-bold">?</span>
+                    <span>איך זה עובד?</span>
+                    <!-- Tooltip Popup -->
+                    <div class="tooltip-box absolute bottom-7 left-1/2 -translate-x-1/2 w-72 sm:w-80 liquid-glass rounded-xl p-3 text-center text-xs text-slate-200 leading-relaxed shadow-2xl pointer-events-none z-50">
+                        המערכת מסירה את התשובה הסופית ומחזירה <strong>2 מושגים</strong> ו-<strong>3 דלתות חקירה</strong> לכל אחד. בחר מושג (✓) או הזן מסקנה חדשה שחזרת איתה מהמחקר.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Input Bar -->
+            <form onsubmit="handleSearchSubmit(event)" class="liquid-glass rounded-2xl p-2 flex items-center gap-2 focus-within:border-sky-500/50 transition-all">
+                <div class="pr-3 pl-1 text-slate-400">
+                    <i data-lucide="search" class="w-5 h-5"></i>
+                </div>
+                <input id="searchInput" type="text" 
+                    placeholder="הזן שאלה או מסקנה שחזרת איתה מהמחקר..." 
+                    class="flex-1 bg-transparent text-white placeholder-slate-400 text-sm sm:text-base outline-none py-2">
+                <button type="submit" 
+                    class="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-all flex items-center gap-1.5 cursor-pointer">
+                    <span>פרק</span>
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                </button>
+            </form>
+
+            <!-- Age Selector & Subtle Status Icons -->
+            <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+                <!-- Age Selector -->
+                <div class="flex items-center gap-2">
+                    <span class="text-xs text-slate-400">גיל:</span>
+                    <div class="relative">
+                        <select id="ageSelector" onchange="updateAgeProfile()" 
+                            class="liquid-glass-card rounded-xl px-4 py-1.5 text-xs sm:text-sm font-medium text-slate-200 outline-none cursor-pointer pr-3 pl-8 appearance-none">
+                            <option value="elementary" class="bg-slate-900">יסודי (א׳–ד׳)</option>
+                            <option value="teen" class="bg-slate-900" selected>חטיבה / תיכון</option>
+                            <option value="adult" class="bg-slate-900">סטודנט / מבוגר</option>
+                        </select>
+                        <i data-lucide="chevron-down" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    </div>
+                </div>
+
+                <!-- Subtle Icons: Model & Session -->
+                <div class="flex items-center gap-4 text-xs text-slate-500">
+                    <div class="flex items-center gap-1.5" title="מצב סשן מאובטח וזמני">
+                        <i data-lucide="key-round" class="w-4 h-4 text-pink-400/80"></i>
+                        <span class="hidden sm:inline">סשן</span>
+                    </div>
+                    <div class="flex items-center gap-1.5" title="מנוע פירוק וניתוב מושגים">
+                        <i data-lucide="brain-circuit" class="w-4 h-4 text-emerald-400/80"></i>
+                        <span class="hidden sm:inline">מודל</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Routing Preview Modal -->
+    <div id="routeModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="liquid-glass rounded-3xl max-w-md w-full p-6 border border-white/15 shadow-2xl transform transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div id="modalIconWrap" class="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                        <i data-lucide="external-link" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <span id="modalChannelLabel" class="text-[11px] font-semibold text-sky-400 uppercase tracking-wider">ערוץ חיצוני</span>
+                        <h3 id="modalTitle" class="text-lg font-bold text-white">ניתוב לחקירה</h3>
+                    </div>
+                </div>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            
+            <p id="modalDesc" class="text-sm text-slate-300 leading-relaxed mb-5">
+                המערכת לא מספקת את התשובה בעצמה, אלא מנתבת אותך החוצה כדי לחקור את המושג בעצמך.
+            </p>
+            
+            <div class="bg-slate-900/60 border border-white/5 rounded-xl p-3 mb-5 flex items-center justify-between text-xs">
+                <span class="text-slate-400">מושג לחקירה:</span>
+                <span id="modalQueryText" class="font-bold text-white">אספלט וקרינה</span>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition-all cursor-pointer">
+                    סגור תצוגה מקדימה
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Built-in Example Scenarios
+        const scenarios = [
+            {
+                question: "למה ערים גדולות מתחממות יותר מהכפרים?",
+                conceptA: {
+                    title: "אספלט וקרינה",
+                    tag: "מרכיב פיזיקלי / סביבתי",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "אלבדו, חומרים וקרינת שמש" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "צבעים כהים מול משטחים טבעיים" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "אתגר צבעים חמים בשמש" },
+                        teen: { title: "סימולציה (התנסות)", sub: "השוואת טמפרטורת כביש מול דשא" },
+                        adult: { title: "מחקר אקדמי", sub: "מאזן אנרגיה תרמי עירוני" }
+                    }
+                },
+                conceptB: {
+                    title: "תנועת אוויר (אוורור)",
+                    tag: "מרכיב מערכתי / תנועתי",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "מסדרונות רוח ואי חום עירוני" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "זרימת אוויר בין בניינים גבוהים" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "מסלול רוח בין קוביות בנייה" },
+                        teen: { title: "סימולציה (התנסות)", sub: "מפת חום ורוח אינטראקטיבית" },
+                        adult: { title: "מחקר אקדמי", sub: "דינמיקת זרימה במטרופולין (CFD)" }
+                    }
+                }
+            },
+            {
+                question: "מה השעה?",
+                conceptA: {
+                    title: "גרמי שמיים וזמן",
+                    tag: "תופעה אסטרונומית",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "סיבוב כדור הארץ ויום שמשי" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "איך הצל של השמש מודד זמן" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "בניית שעון שמש מכוס וצל" },
+                        teen: { title: "סימולציה (התנסות)", sub: "אזורי זמן על פני כדור הארץ" },
+                        adult: { title: "מחקר אקדמי", sub: "מעבר מזמן אסטרונומי לזמן אטומי" }
+                    }
+                },
+                conceptB: {
+                    title: "מנגנון השעון",
+                    tag: "מערכת מכנית / טכנולוגית",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "גלגלי שיניים, מטוטלת וקוורץ" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "הצצה לתוך מנגנון שעון מכני" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "פאזל חיבור גלגלי שיניים" },
+                        teen: { title: "סימולציה (התנסות)", sub: "כיוונון תדר תנודה של מטוטלת" },
+                        adult: { title: "מחקר אקדמי", sub: "אוסצילטורים ותקן UTC עולמי" }
+                    }
+                }
+            },
+            {
+                question: "מדבר 40 שנה",
+                conceptA: {
+                    title: "מדבר",
+                    tag: "מרחב גיאוגרפי ותנאים",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "אקלים מדברי, מים ומקורות מחייה" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "חיי טבע והישרדות באזור צחיח" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "גילוי צמחים ובעלי חיים במדבר" },
+                        teen: { title: "סימולציה (התנסות)", sub: "ניווט וחיפוש מים במפה טופוגרפית" },
+                        adult: { title: "מחקר אקדמי", sub: "ארכיאולוגיה ואקולוגיה של הנגב וסיני" }
+                    }
+                },
+                conceptB: {
+                    title: "הליכה במדבר",
+                    tag: "תנועה, חברה ותהליך",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: "נדודים, שבטים ותחנות מסע" },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: "איך נוודים חיים ונעים בשטח פתוח" },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "מסע תחנות ואריזת תרמיל" },
+                        teen: { title: "סימולציה (התנסות)", sub: "חישוב קצב הליכה וצריכת מים" },
+                        adult: { title: "מחקר אקדמי", sub: "אנתרופולוגיה של חברות נוודיות" }
+                    }
+                }
+            }
+        ];
+
+        let currentScenario = scenarios[0];
+        let isInquiryMode = true;
+
+        function getAgeKey() {
+            return document.getElementById('ageSelector').value;
+        }
+
+        function buildCardHTML(iconName, accentColor, label, sub, conceptTitle, channelName) {
+            const borderHover = accentColor === 'sky' ? 'hover:border-sky-400/40' : 'hover:border-indigo-400/40';
+            const iconBg = accentColor === 'sky' ? 'bg-sky-500/15 text-sky-400 border-sky-500/25' : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/25';
+
+            return `
+                <button onclick="openModal('${channelName}', '${label}', '${conceptTitle}', '${sub}')" 
+                    class="w-full liquid-glass-card rounded-2xl p-4 flex items-center gap-3.5 text-right cursor-pointer ${borderHover} group">
+                    <div class="w-11 h-11 rounded-xl ${iconBg} border flex items-center justify-center shrink-0 transition-transform group-hover:scale-105">
+                        <i data-lucide="${iconName}" class="w-5 h-5"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-sm font-bold text-slate-100 truncate">${label}</h3>
+                            <i data-lucide="arrow-up-left" class="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-200 transition-colors shrink-0"></i>
+                        </div>
+                        <p class="text-xs text-slate-400 truncate mt-0.5">${sub}</p>
+                    </div>
+                </button>
+            `;
+        }
+
+        function renderScenario(data, scenarioIdx = -1) {
+            const grid = document.getElementById('visualGrid');
+            const titleEl = document.getElementById('activeQuestionTitle');
+            
+            grid.classList.add('switching');
+            titleEl.classList.add('switching');
+
+            setTimeout(() => {
+                const ageKey = getAgeKey();
+                titleEl.textContent = data.question;
+                
+                document.getElementById('conceptATitle').textContent = data.conceptA.title;
+                document.getElementById('conceptATag').textContent = data.conceptA.tag;
+                document.getElementById('conceptBTitle').textContent = data.conceptB.title;
+                document.getElementById('conceptBTag').textContent = data.conceptB.tag;
+
+                // Right Column (Concept A)
+                const expA = data.conceptA.exp[ageKey];
+                document.getElementById('cardsA').innerHTML = [
+                    buildCardHTML('book-open', 'sky', data.conceptA.reading.title, data.conceptA.reading.sub, data.conceptA.title, 'קריאה'),
+                    buildCardHTML('play-circle', 'sky', data.conceptA.video.title, data.conceptA.video.sub, data.conceptA.title, 'וידאו'),
+                    buildCardHTML('gamepad-2', 'sky', expA.title, expA.sub, data.conceptA.title, 'התנסות')
+                ].join('');
+
+                // Left Column (Concept B)
+                const expB = data.conceptB.exp[ageKey];
+                document.getElementById('cardsB').innerHTML = [
+                    buildCardHTML('book-open', 'indigo', data.conceptB.reading.title, data.conceptB.reading.sub, data.conceptB.title, 'קריאה'),
+                    buildCardHTML('play-circle', 'indigo', data.conceptB.video.title, data.conceptB.video.sub, data.conceptB.title, 'וידאו'),
+                    buildCardHTML('flask-conical', 'indigo', expB.title, expB.sub, data.conceptB.title, 'התנסות')
+                ].join('');
+
+                // Highlight pill if matches preset
+                document.querySelectorAll('.scenario-pill').forEach((btn, i) => {
+                    if (i === scenarioIdx) {
+                        btn.classList.add('bg-sky-500/20', 'text-sky-300', 'border', 'border-sky-500/30');
+                    } else {
+                        btn.classList.remove('bg-sky-500/20', 'text-sky-300', 'border', 'border-sky-500/30');
+                    }
+                });
+
+                lucide.createIcons();
+                grid.classList.remove('switching');
+                titleEl.classList.remove('switching');
+            }, 180);
+        }
+
+        function loadScenario(idx) {
+            currentScenario = scenarios[idx];
+            renderScenario(currentScenario, idx);
+        }
+
+        function updateAgeProfile() {
+            renderScenario(currentScenario);
+        }
+
+        function toggleMode() {
+            isInquiryMode = !isInquiryMode;
+            const btn = document.getElementById('modeToggleBtn');
+            const knob = document.getElementById('toggleKnob');
+            const labelText = document.getElementById('toggleLabelText');
+            const sub = document.getElementById('modeSubtitle');
+
+            if (isInquiryMode) {
+                btn.className = "relative w-14 h-7 rounded-full bg-emerald-500/25 border border-emerald-500/50 p-0.5 transition-all duration-300 flex items-center cursor-pointer";
+                knob.className = "w-5 h-5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-500/40 transform transition-transform duration-300 translate-x-0";
+                labelText.textContent = "מצב חקירה (ללא תשובות)";
+                labelText.className = "text-xs font-medium text-emerald-300 hidden sm:inline";
+                sub.textContent = "ללא תשובות מוכנות • 2 מושגים ו-3 דלתות חקירה לכל אחד";
+            } else {
+                btn.className = "relative w-14 h-7 rounded-full bg-indigo-500/25 border border-indigo-500/50 p-0.5 transition-all duration-300 flex items-center cursor-pointer";
+                knob.className = "w-5 h-5 rounded-full bg-indigo-400 shadow-lg shadow-indigo-500/40 transform transition-transform duration-300 -translate-x-7";
+                labelText.textContent = "מצב עזר מתקדם";
+                labelText.className = "text-xs font-medium text-indigo-300 hidden sm:inline";
+                sub.textContent = "ניתוב מורחב • שמירת היסטוריית קישורים פתוחה";
+            }
+        }
+
+        function selectConcept(side) {
+            const chosen = side === 'A' ? currentScenario.conceptA.title : currentScenario.conceptB.title;
+            // Create next dynamic step from the selected concept
+            const nextData = {
+                question: `המשך חקירה מתוך: ${chosen}`,
+                conceptA: {
+                    title: `גורם יסודי ב${chosen}`,
+                    tag: "פירוק עומק (שלב הבא)",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: `הגדרות ומונחי בסיס של ${chosen}` },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: `הסבר ויזואלי על ${chosen}` },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: `פעילות גילוי על ${chosen}` },
+                        teen: { title: "סימולציה (התנסות)", sub: `מודל אינטראקטיבי של ${chosen}` },
+                        adult: { title: "מחקר אקדמי", sub: `מקורות מחקר עדכניים בנושא` }
+                    }
+                },
+                conceptB: {
+                    title: `השפעה וקשר של ${chosen}`,
+                    tag: "פירוק רוחב (שלב הבא)",
+                    reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: `השלכות והקשרים חיצוניים` },
+                    video: { title: "וידאו (יוטיוב / סרטון)", sub: `דוגמאות מהעולם האמיתי` },
+                    exp: {
+                        elementary: { title: "משחק (התנסות)", sub: "אתגר מציאת קשרים" },
+                        teen: { title: "סימולציה (התנסות)", sub: "בחינת תרחישי השפעה" },
+                        adult: { title: "מחקר אקדמי", sub: "ניתוח מערכתי רב-תחומי" }
+                    }
+                }
+            };
+            currentScenario = nextData;
+            renderScenario(currentScenario, -1);
+        }
+
+        function handleSearchSubmit(e) {
+            e.preventDefault();
+            const val = document.getElementById('searchInput').value.trim();
+            if (!val) return;
+
+            // Match presets if user typed similar phrases
+            if (val.includes("שעה")) {
+                loadScenario(1);
+            } else if (val.includes("מדבר")) {
+                loadScenario(2);
+            } else if (val.includes("עיר") || val.includes("ערים") || val.includes("חם")) {
+                loadScenario(0);
+            } else {
+                // Dynamic mock decomposition for any custom question
+                const words = val.split(" ").filter(w => w.length > 1);
+                const w1 = words[0] || val;
+                const w2 = words[words.length - 1] !== w1 ? words[words.length - 1] : "הקשר מערכתי";
+
+                currentScenario = {
+                    question: val,
+                    conceptA: {
+                        title: w1,
+                        tag: "מושג א׳ (נגזר מהשאלה)",
+                        reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: `ערכי בסיס לחקירת "${w1}"` },
+                        video: { title: "וידאו (יוטיוב / סרטון)", sub: `סרטונים קשורים ל"${w1}"` },
+                        exp: {
+                            elementary: { title: "משחק (התנסות)", sub: `למידה חווייתית על "${w1}"` },
+                            teen: { title: "סימולציה (התנסות)", sub: `הדמיה אינטראקטיבית ל"${w1}"` },
+                            adult: { title: "מחקר אקדמי", sub: `מאמרים ומקורות על "${w1}"` }
+                        }
+                    },
+                    conceptB: {
+                        title: w2,
+                        tag: "מושג ב׳ (נגזר מהשאלה)",
+                        reading: { title: "קריאה (ויקיפדיה / מאמר)", sub: `ערכי בסיס לחקירת "${w2}"` },
+                        video: { title: "וידאו (יוטיוב / סרטון)", sub: `סרטונים קשורים ל"${w2}"` },
+                        exp: {
+                            elementary: { title: "משחק (התנסות)", sub: `למידה חווייתית על "${w2}"` },
+                            teen: { title: "סימולציה (התנסות)", sub: `הדמיה אינטראקטיבית ל"${w2}"` },
+                            adult: { title: "מחקר אקדמי", sub: `מאמרים ומקורות על "${w2}"` }
+                        }
+                    }
+                };
+                renderScenario(currentScenario, -1);
+            }
+            document.getElementById('searchInput').value = '';
+        }
+
+        function openModal(channel, title, concept, desc) {
+            document.getElementById('modalChannelLabel').textContent = `ניתוב חיצוני • ${channel}`;
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalQueryText').textContent = concept;
+            document.getElementById('modalDesc').textContent = `דלת החקירה נפתחת החוצה אל ערוץ "${channel}" (${desc}) — ללא מתן תשובה סופית או רמז מתוך המערכת.`;
+            const modal = document.getElementById('routeModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('routeModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // Initial load
+        window.onload = function() {
+            loadScenario(0);
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "Research Router — מנוע ניתוב מחקרי",
+  "description": "Open Agentic Web research router complying with cognizant-ai-labs/agentic-web. Enforces anti-offloading inquiry with 2 concept cubes and 3 age-adapted external research channels per concept.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

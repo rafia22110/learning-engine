@@ -1,0 +1,96 @@
+{
+  "spec": "cognizant-ai-labs/agentic-web",
+  "specVersion": "0.1.0",
+  "site": {
+    "name": "Learning Router",
+    "localizedName": "מנוע ניתוב למידה",
+    "locale": "en-US",
+    "direction": "ltr",
+    "supportedLocales": ["en", "he", "custom"],
+    "description": "Curiosity-driven Open Agentic Web learning router. Erases the opening question and direct answer internally and emits strictly 2 standalone concept cubes flanked by 3 age-adapted external learning channels each.",
+    "uiMode": "structured-board-only",
+    "chatFeedDisabled": true
+  },
+  "policy": {
+    "antiOffloading": true,
+    "discardDirectAnswer": true,
+    "discardOpeningQuestion": true,
+    "zeroHistoryStatelessSessions": true,
+    "allowConversationalBubbles": false,
+    "allowSocraticHints": false,
+    "conceptsPerBoard": 2,
+    "channelsPerConcept": 3
+  },
+  "mcp": {
+    "endpoint": "/mcp",
+    "protocolVersion": "2025-03-26",
+    "transport": "streamable-http",
+    "stateless": true,
+    "tools": ["route_learning_concepts", "list_curated_sources"]
+  },
+  "inference": {
+    "mode": "mcp-or-visitor-byok",
+    "zeroBackendCost": true,
+    "supportedProviders": [
+      {
+        "id": "mcp",
+        "label": "MCP (Model Context Protocol)",
+        "endpoint": "/mcp",
+        "apiKeyRequired": false
+      },
+      {
+        "id": "openrouter",
+        "label": "OpenRouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "defaultModel": "google/gemini-2.5-flash"
+      },
+      {
+        "id": "otari",
+        "label": "Otari",
+        "baseUrl": "https://api.otari.ai/api/v1",
+        "defaultModel": "openai/gpt-4o-mini"
+      }
+    ]
+  },
+  "network": {
+    "sourceHocon": "/networks/research_router.hocon",
+    "resolvedNetwork": "/networks/research_router.network.json",
+    "frontAgent": "research_router_front"
+  },
+  "actions": {
+    "script": "/site-actions.js",
+    "globalRenderHook": "window.renderResearchBoard",
+    "agentTools": [
+      {
+        "name": "website_get_board_state",
+        "effect": "read",
+        "description": "Read active question, age profile, inquiry mode, and concept board."
+      },
+      {
+        "name": "website_render_research_board",
+        "effect": "write",
+        "description": "Render 2 concept cubes (A & B) with 3 external channels each via window.renderResearchBoard(payload)."
+      },
+      {
+        "name": "website_set_age_profile",
+        "effect": "write",
+        "description": "Switch age profile (elementary, teen, adult) to adapt the practice channel."
+      },
+      {
+        "name": "website_select_concept",
+        "effect": "write",
+        "description": "Select Concept A or B checkmark to decompose deeper."
+      },
+      {
+        "name": "website_route_question",
+        "effect": "write",
+        "description": "Route a learner question or conclusion through the anti-offloading decomposer."
+      }
+    ]
+  },
+  "sampleQueries": [
+    "למה ערים גדולות מתחממות יותר מהכפרים?",
+    "מה השעה?",
+    "מדבר 40 שנה"
+  ]
+}
