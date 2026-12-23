@@ -605,26 +605,132 @@ export async function routeViaMcpServer(
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 
-async function callVisitorChatTurn(
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: Array<{
+    id: string;
+    type: 'function';
+    function: { name: string; arguments: string };
+  }>;
+  tool_call_id?: string;
+  name?: string;
+}
+
+interface PublishedNetworkAgent {
+  name: string;
+  instructions?: string;
+}
+
+let cachedPublishedAgents: Record<string, string> | null = null;
+
+async function loadPublishedAgentInstructions(): Promise<Record<string, string>> {
+  if (cachedPublishedAgents) return cachedPublishedAgents;
+  try {
+    const res = await fetch('/research_router_multiagent.network.json');
+    if (res.ok) {
+      const json = (await res.json()) as { tools?: PublishedNetworkAgent[] };
+      const map: Record<string, string> = {};
+      for (const t of json.tools || []) {
+        if (t?.name && typeof t.instructions === 'string' && t.instructions.trim()) {
+          map[t.name] = t.instructions;
+        }
+      }
+      if (Object.keys(map).length > 0) {
+        cachedPublishedAgents = map;
+        return map;
+      }
+    }
+  } catch {
+    // Fall back to embedded instructions below
+  }
+  return {};
+}
+
+function buildWebsiteOpenAITools(): Array<{
+  type: 'function';
+  function: { name: string; description: string; parameters: Record<string, unknown> };
+}> {
+  const siteActions = typeof window !== 'undefined' ? window.SiteActions : undefined;
+  const exposed = ['website_get_board_state', 'website_render_research_board', 'website_set_age_profile'];
+  if (siteActions) {
+    const listed = siteActions.listActions().filter((a) => exposed.includes(a.name));
+    if (listed.length > 0) {
+      return listed.map((a) => ({
+        type: 'function',
+        function: {
+          name: a.name,
+          description: a.description,
+          parameters: a.inputSchema,
+        },
+      }));
+    }
+  }
+  return [
+    {
+      type: 'function',
+      function: {
+        name: 'website_get_board_state',
+        description: 'Read the current Research Router board state (age profile, inquiry mode, and 2 concept cubes).',
+        parameters: { type: 'object', properties: {}, additionalProperties: false },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'website_render_research_board',
+        description: 'Render 2 symmetric central concepts (A and B) and 3 external learning channels per concept.',
+        parameters: {
+          type: 'object',
+          required: ['conceptA', 'conceptB'],
+          properties: {
+            conceptA: { type: 'object' },
+            conceptB: { type: 'object' },
+          },
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'website_set_age_profile',
+        description: 'Switch learner age profile (elementary, teen, or adult).',
+        parameters: {
+          type: 'object',
+          required: ['ageProfile'],
+          properties: { ageProfile: { type: 'string', enum: ['elementary', 'teen', 'adult'] } },
+        },
+      },
+    },
+  ];
+}
+
+async function callVisitorChatTurnRaw(
   endpoint: string,
   headers: Record<string, string>,
   model: string,
-  systemPrompt: string,
-  userContent: string,
+  messages: ChatMessage[],
+  tools?: ReturnType<typeof buildWebsiteOpenAITools>,
   temperature = 0.25
-): Promise<string> {
+): Promise<{
+  content: string;
+  toolCalls: NonNullable<ChatMessage['tool_calls']>;
+}> {
+  const body: Record<string, unknown> = {
+    model,
+    temperature,
+    max_tokens: 4096,
+    messages,
+  };
+  if (tools && tools.length > 0) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
+  }
+
   const response = await fetch(endpoint, {
     method: 'POST',
     headers,
-    body: JSON.stringify({
-      model,
-      temperature,
-      max_tokens: 4096,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userContent },
-      ],
-    }),
+    body: JSON.stringify(body),
   });
 
   if (!response.ok) {
@@ -641,13 +747,42 @@ async function callVisitorChatTurn(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{
+      message?: {
+        content?: string | null;
+        tool_calls?: NonNullable<ChatMessage['tool_calls']>;
+      };
+    }>;
   };
-  const content = data?.choices?.[0]?.message?.content;
-  if (!content) {
+  const msg = data?.choices?.[0]?.message;
+  const content = typeof msg?.content === 'string' ? msg.content : '';
+  const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+  if (!content && toolCalls.length === 0) {
     throw new Error('Empty response from model provider.');
   }
-  return content;
+  return { content, toolCalls };
+}
+
+async function callVisitorChatTurn(
+  endpoint: string,
+  headers: Record<string, string>,
+  model: string,
+  systemPrompt: string,
+  userContent: string,
+  temperature = 0.25
+): Promise<string> {
+  const res = await callVisitorChatTurnRaw(
+    endpoint,
+    headers,
+    model,
+    [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+    undefined,
+    temperature
+  );
+  return res.content;
 }
 
 export async function routeViaVisitorModel(
@@ -678,12 +813,94 @@ export async function routeViaVisitorModel(
     headers['X-Title'] = 'Learning Router (Open Agentic Web)';
   }
 
+  const published = await loadPublishedAgentInstructions();
+  const websiteTools = buildWebsiteOpenAITools();
+
+  // Stage 0: Front Agent (`research_router_orchestrator`) with grounded website_* tools
+  const frontSystemPrompt =
+    published.research_router_orchestrator ||
+    'You are the front orchestrator of Learning Router. Call website_get_board_state to read active ageProfile, then prepare 2 orthogonal concepts and call website_render_research_board.';
+
+  const orchestratorMessages: ChatMessage[] = [
+    { role: 'system', content: frontSystemPrompt },
+    { role: 'user', content: `Learner input (${ageProfile}, ${langLabel}): "${input}".` },
+  ];
+
+  let renderedFromTool: ResearchBoardPayload | null = null;
+  for (let step = 0; step < 3; step++) {
+    const turn = await callVisitorChatTurnRaw(
+      endpoint,
+      headers,
+      model,
+      orchestratorMessages,
+      websiteTools
+    );
+    if (turn.toolCalls.length === 0) {
+      try {
+        const directParsed = extractJsonObject(turn.content) as RawAgentResponse;
+        if (directParsed?.conceptA && directParsed?.conceptB) {
+          return sanitizeBoardPayload(directParsed, ageProfile, language);
+        }
+      } catch {
+        // Proceed to explicit 3-stage internal agent pipeline below
+      }
+      break;
+    }
+
+    orchestratorMessages.push({
+      role: 'assistant',
+      content: turn.content || null,
+      tool_calls: turn.toolCalls,
+    });
+
+    for (const tc of turn.toolCalls) {
+      let parsedArgs: Record<string, unknown> = {};
+      try {
+        parsedArgs = tc.function.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {};
+      } catch {
+        parsedArgs = {};
+      }
+
+      let toolResult: unknown = { ok: true };
+      if (tc.function.name === 'website_render_research_board' && parsedArgs.conceptA && parsedArgs.conceptB) {
+        renderedFromTool = sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
+        toolResult = { ok: true, rendered: true, conceptA: renderedFromTool.conceptA.title, conceptB: renderedFromTool.conceptB.title };
+      } else if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
+        try {
+          toolResult = await window.SiteActions.execute(tc.function.name, parsedArgs);
+        } catch (err) {
+          toolResult = { ok: false, error: err instanceof Error ? err.message : 'Tool error' };
+        }
+      }
+
+      orchestratorMessages.push({
+        role: 'tool',
+        tool_call_id: tc.id,
+        name: tc.function.name,
+        content: JSON.stringify(toolResult),
+      });
+    }
+
+    if (renderedFromTool) {
+      // Send one final confirmation turn to complete the tool-call exchange cleanly
+      try {
+        await callVisitorChatTurnRaw(endpoint, headers, model, orchestratorMessages, websiteTools);
+      } catch {
+        // Already have a valid sanitized board
+      }
+      return renderedFromTool;
+    }
+  }
+
   // Stage 1: SolverAgent (internal only — completely discarded before output)
+  const solverPrompt =
+    published.solver_internal_agent ||
+    'You are SolverAgent (INTERNAL ONLY — NEVER SHOWN TO THE USER). Analyze the learner input privately and return strict JSON only: {"direct_answer_summary":"...","spoiled_terms":["..."],"competing_angles":["..."],"underlying_principles":["..."]}.';
   const solverRaw = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
-    `You are SolverAgent (INTERNAL ONLY — NEVER SHOWN TO THE USER). Analyze the learner input privately and return strict JSON only: {"direct_answer_summary":"...","spoiled_terms":["..."],"competing_angles":["..."],"underlying_principles":["..."]}.`,
+    solverPrompt,
     `Learner input (${ageProfile}, ${langLabel}): "${input}".`
   );
   const solverData = extractJsonObject(solverRaw) as {
@@ -697,12 +914,15 @@ export async function routeViaVisitorModel(
     : [];
 
   // Stage 2: DecomposerAgent (Socratic Stripper — destroys direct answer, emits 6-8 neutral concepts)
+  const decomposerPrompt =
+    published.decomposer_stripper_agent ||
+    `You are DecomposerAgent (Socratic Stripper). DISCARD direct_answer_summary completely. Never use question marks (? or ؟), hints, or lecturing. Extract 6-8 standalone neutral foundational concepts in ${langLabel} (2-5 words each) covering distinct causal axes or competing hypotheses for ageProfile=${ageProfile}. Return strict JSON only: {"domain":"math|physics|biology|earth_space|history_geo|cs_tech|general","candidates":[{"title":"...","tag":"...","searchQuery":"..."}]}.`;
   const decomposerRaw = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
-    `You are DecomposerAgent (Socratic Stripper). DISCARD direct_answer_summary completely. Never use question marks (? or ؟), hints, or lecturing. Extract 6-8 standalone neutral foundational concepts in ${langLabel} (2-5 words each) covering distinct causal axes or competing hypotheses for ageProfile=${ageProfile}. Return strict JSON only: {"domain":"math|physics|biology|earth_space|history_geo|cs_tech|general","candidates":[{"title":"...","tag":"...","searchQuery":"..."}]}.`,
-    JSON.stringify({ original_input: input, solver_internal_analysis: solverData })
+    decomposerPrompt,
+    JSON.stringify({ original_input: input, ageProfile, language: langLabel, solver_internal_analysis: solverData })
   );
   const decomposerData = extractJsonObject(decomposerRaw);
 
@@ -710,7 +930,7 @@ export async function routeViaVisitorModel(
   let parsed: RawAgentResponse = {};
   let feedback: string[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const selectorPrompt = buildSilentReasoningPrompt(ageProfile, language);
+    const selectorPrompt = `${published.selector_guard_agent || ''}\n\n${buildSilentReasoningPrompt(ageProfile, language)}`.trim();
     const selectorInput = JSON.stringify({
       candidates_pool: decomposerData,
       avoid_spoiled_terms: spoiledTerms,
