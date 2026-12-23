@@ -136,10 +136,10 @@ export function loadModelSettings(): ModelSettings {
     // Ignore malformed local storage
   }
   return {
-    provider: 'mcp',
+    provider: 'otari',
     apiKey: '',
-    model: PROVIDER_DEFAULTS.openrouter.defaultModel,
-    baseUrl: PROVIDER_DEFAULTS.openrouter.baseUrl,
+    model: PROVIDER_DEFAULTS.otari.defaultModel,
+    baseUrl: PROVIDER_DEFAULTS.otari.baseUrl,
     mcpUrl: '',
     mcpToolName: 'route_learning_concepts',
     mcpAuthToken: '',

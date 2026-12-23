@@ -396,7 +396,47 @@ export function SettingsPanel({
                     spellCheck={false}
                     value={draft.apiKey}
                     onChange={(e) => {
-                      setDraft((prev) => ({ ...prev, apiKey: e.target.value }));
+                      const val = e.target.value;
+                      const trimmed = val.trim();
+                      setDraft((prev) => {
+                        if (trimmed.startsWith('sk-or-') && prev.provider !== 'openrouter') {
+                          return {
+                            ...prev,
+                            provider: 'openrouter',
+                            apiKey: val,
+                            baseUrl: PROVIDER_DEFAULTS.openrouter.baseUrl,
+                            model: PROVIDER_DEFAULTS.openrouter.defaultModel,
+                          };
+                        }
+                        if (trimmed.startsWith('pplx-') && prev.provider !== 'perplexity') {
+                          return {
+                            ...prev,
+                            provider: 'perplexity',
+                            apiKey: val,
+                            baseUrl: PROVIDER_DEFAULTS.perplexity.baseUrl,
+                            model: PROVIDER_DEFAULTS.perplexity.defaultModel,
+                          };
+                        }
+                        if (trimmed.startsWith('otk_v1_eu_')) {
+                          return {
+                            ...prev,
+                            provider: 'otari',
+                            apiKey: val,
+                            baseUrl: 'https://eu.api.otari.ai/api/v1',
+                            model: PROVIDER_DEFAULTS.otari.defaultModel,
+                          };
+                        }
+                        if (trimmed.startsWith('otk_') && prev.provider !== 'otari') {
+                          return {
+                            ...prev,
+                            provider: 'otari',
+                            apiKey: val,
+                            baseUrl: PROVIDER_DEFAULTS.otari.baseUrl,
+                            model: PROVIDER_DEFAULTS.otari.defaultModel,
+                          };
+                        }
+                        return { ...prev, apiKey: val };
+                      });
                       setStatusMessage(null);
                     }}
                     placeholder={apiProviderConfig.keyPlaceholder}
