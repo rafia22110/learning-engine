@@ -79,6 +79,7 @@ export default function App() {
   const [isRouting, setIsRouting] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSide, setSelectedSide] = useState<'A' | 'B' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [customLangInput, setCustomLangInput] = useState('');
@@ -87,6 +88,7 @@ export default function App() {
 
   const ageRef = useRef(ageProfile);
   const boardRef = useRef(board);
+  const selectedSideRef = useRef(selectedSide);
   const inquiryRef = useRef(isInquiryMode);
   const settingsRef = useRef(modelSettings);
   const langRef = useRef(langPref);
@@ -103,6 +105,10 @@ export default function App() {
   useEffect(() => {
     boardRef.current = board;
   }, [board]);
+
+  useEffect(() => {
+    selectedSideRef.current = selectedSide;
+  }, [selectedSide]);
 
   useEffect(() => {
     inquiryRef.current = isInquiryMode;
@@ -143,6 +149,7 @@ export default function App() {
    */
   const commitFreshSession = useCallback((nextBoard: ActiveBoardState) => {
     setIsSwitching(true);
+    setSelectedSide(null);
     window.setTimeout(() => {
       setBoard(nextBoard);
       setIsSwitching(false);
@@ -230,14 +237,14 @@ export default function App() {
     [dispatchViaRenderHook]
   );
 
-  const handleSelectConcept = useCallback(
-    async (side: 'A' | 'B') => {
-      const chosen =
-        side === 'A' ? boardRef.current.conceptA.title : boardRef.current.conceptB.title;
-      await runFreshSessionRouting(chosen);
-    },
-    [runFreshSessionRouting]
-  );
+  /**
+   * Clicking the green checkmark selects/toggles a concept cube as the context anchor
+   * for the learner's next question. It NEVER triggers routing on its own — routing
+   * happens exclusively when the learner submits their own question via the Search bar.
+   */
+  const handleSelectConcept = useCallback(async (side: 'A' | 'B') => {
+    setSelectedSide((prev) => (prev === side ? null : side));
+  }, []);
 
   const handleAgeChange = useCallback((nextAge: AgeProfile) => {
     setAgeProfile(nextAge);
@@ -292,6 +299,12 @@ export default function App() {
           uiLocale: langRef.current.uiLocale,
           language: langRef.current.outputLanguage,
           stateless: true,
+          selectedConcept:
+            selectedSideRef.current === 'A'
+              ? boardRef.current.conceptA.title
+              : selectedSideRef.current === 'B'
+                ? boardRef.current.conceptB.title
+                : null,
           conceptA: boardRef.current.conceptA,
           conceptB: boardRef.current.conceptB,
         }),
@@ -314,8 +327,15 @@ export default function App() {
     e.preventDefault();
     const val = searchQuery.trim();
     if (!val || isRouting) return;
+    const anchorTitle =
+      selectedSide === 'A'
+        ? board.conceptA.title
+        : selectedSide === 'B'
+          ? board.conceptB.title
+          : null;
+    const routedQuery = anchorTitle ? `${val} (linked topic: ${anchorTitle})` : val;
     setSearchQuery('');
-    await runFreshSessionRouting(val);
+    await runFreshSessionRouting(routedQuery);
   };
 
   const handleSaveSettings = (next: ModelSettings) => {
@@ -616,7 +636,13 @@ export default function App() {
           <section className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 order-1 lg:order-2 my-2 lg:my-0">
             {/* Concept Cube A */}
             <div className="flex flex-col items-center gap-4">
-              <div className="w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-sky-400/50 relative overflow-hidden group">
+              <div
+                className={`w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-sky-400/50 relative overflow-hidden group transition-all ${
+                  selectedSide === 'A'
+                    ? 'ring-2 ring-emerald-400/75 shadow-lg shadow-emerald-900/30'
+                    : ''
+                }`}
+              >
                 <div className="absolute -top-12 -right-12 w-32 h-32 bg-sky-500/10 rounded-full blur-2xl group-hover:bg-sky-500/20 transition-colors pointer-events-none" />
 
                 <span className="text-xs tracking-wide text-sky-400/90 font-semibold mb-4">
@@ -636,10 +662,15 @@ export default function App() {
               <button
                 type="button"
                 disabled={isRouting}
+                aria-pressed={selectedSide === 'A'}
                 onClick={() => handleSelectConcept('A')}
                 title={copy.selectConceptATitle}
                 aria-label={`${copy.conceptALabel}: ${board.conceptA.title}`}
-                className="w-12 h-12 rounded-full bg-emerald-500/15 hover:bg-emerald-500 disabled:opacity-50 border border-emerald-500/40 text-emerald-400 hover:text-slate-950 flex items-center justify-center transition-all duration-200 shadow-lg shadow-emerald-900/20 hover:scale-105 cursor-pointer"
+                className={`w-12 h-12 rounded-full disabled:opacity-50 border flex items-center justify-center transition-all duration-200 shadow-lg cursor-pointer ${
+                  selectedSide === 'A'
+                    ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-105 shadow-emerald-500/40'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500 border-emerald-500/40 text-emerald-400 hover:text-slate-950 shadow-emerald-900/20 hover:scale-105'
+                }`}
               >
                 <Check className="w-6 h-6 stroke-[2.5]" />
               </button>
@@ -647,7 +678,13 @@ export default function App() {
 
             {/* Concept Cube B */}
             <div className="flex flex-col items-center gap-4">
-              <div className="w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-indigo-400/50 relative overflow-hidden group">
+              <div
+                className={`w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-indigo-400/50 relative overflow-hidden group transition-all ${
+                  selectedSide === 'B'
+                    ? 'ring-2 ring-emerald-400/75 shadow-lg shadow-emerald-900/30'
+                    : ''
+                }`}
+              >
                 <div className="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition-colors pointer-events-none" />
 
                 <span className="text-xs tracking-wide text-indigo-400/90 font-semibold mb-4">
@@ -667,10 +704,15 @@ export default function App() {
               <button
                 type="button"
                 disabled={isRouting}
+                aria-pressed={selectedSide === 'B'}
                 onClick={() => handleSelectConcept('B')}
                 title={copy.selectConceptBTitle}
                 aria-label={`${copy.conceptBLabel}: ${board.conceptB.title}`}
-                className="w-12 h-12 rounded-full bg-emerald-500/15 hover:bg-emerald-500 disabled:opacity-50 border border-emerald-500/40 text-emerald-400 hover:text-slate-950 flex items-center justify-center transition-all duration-200 shadow-lg shadow-emerald-900/20 hover:scale-105 cursor-pointer"
+                className={`w-12 h-12 rounded-full disabled:opacity-50 border flex items-center justify-center transition-all duration-200 shadow-lg cursor-pointer ${
+                  selectedSide === 'B'
+                    ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-105 shadow-emerald-500/40'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500 border-emerald-500/40 text-emerald-400 hover:text-slate-950 shadow-emerald-900/20 hover:scale-105'
+                }`}
               >
                 <Check className="w-6 h-6 stroke-[2.5]" />
               </button>
@@ -715,6 +757,29 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {/* Selected Concept Context Anchor Pill (when green checkmark is toggled) */}
+          {selectedSide && (
+            <div className="flex justify-center">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200">
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>
+                  {isRtl ? 'מקושר לנושא:' : 'Linked topic:'}{' '}
+                  <strong className="text-white">
+                    {selectedSide === 'A' ? board.conceptA.title : board.conceptB.title}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSide(null)}
+                  aria-label="Clear selected concept"
+                  className="text-emerald-300/80 hover:text-white ms-1 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Bottom Search Input Bar */}
           <form
