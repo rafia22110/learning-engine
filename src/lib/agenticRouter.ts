@@ -727,40 +727,50 @@ async function callVisitorChatTurnRaw(
     body.tool_choice = 'auto';
   }
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
 
-  if (!response.ok) {
-    let detail = `HTTP ${response.status}`;
-    try {
-      const errJson = (await response.json()) as { error?: { message?: string } };
-      if (errJson?.error?.message) {
-        detail = errJson.error.message;
-      }
-    } catch {
-      // keep status code
+    if (response.status === 429 && attempt === 0) {
+      const retryHeader = response.headers.get('retry-after');
+      const waitSec = retryHeader && !Number.isNaN(Number(retryHeader)) ? Math.min(Number(retryHeader), 8) : 2;
+      await new Promise((r) => window.setTimeout(r, waitSec * 1000));
+      continue;
     }
-    throw new Error(detail);
-  }
 
-  const data = (await response.json()) as {
-    choices?: Array<{
-      message?: {
-        content?: string | null;
-        tool_calls?: NonNullable<ChatMessage['tool_calls']>;
-      };
-    }>;
-  };
-  const msg = data?.choices?.[0]?.message;
-  const content = typeof msg?.content === 'string' ? msg.content : '';
-  const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
-  if (!content && toolCalls.length === 0) {
-    throw new Error('Empty response from model provider.');
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const errJson = (await response.json()) as { error?: { message?: string } };
+        if (errJson?.error?.message) {
+          detail = errJson.error.message;
+        }
+      } catch {
+        // keep status code
+      }
+      throw new Error(detail);
+    }
+
+    const data = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: NonNullable<ChatMessage['tool_calls']>;
+        };
+      }>;
+    };
+    const msg = data?.choices?.[0]?.message;
+    const content = typeof msg?.content === 'string' ? msg.content : '';
+    const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+    if (!content && toolCalls.length === 0) {
+      throw new Error('Empty response from model provider.');
+    }
+    return { content, toolCalls };
   }
-  return { content, toolCalls };
+  throw new Error('Rate limit persisted (HTTP 429). Please try again in a few seconds.');
 }
 
 async function callVisitorChatTurn(
@@ -937,7 +947,8 @@ CRITICAL FIREWALL RULE:
     headers,
     model,
     blindExtractorPrompt,
-    `Middle thought material ONLY:\n${middleThoughtOnly}`
+    `Middle thought material ONLY:\n${middleThoughtOnly}`,
+    0.7
   );
 
   const parsed = extractJsonObject(extractorRaw) as RawAgentResponse;

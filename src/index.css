@@ -14,11 +14,13 @@
   html,
   body {
     font-family: "Plus Jakarta Sans", "Heebo", "Assistant", sans-serif;
-    background-color: #060a12;
+    background-color: #0c162b;
     background-image:
-      radial-gradient(at 15% 15%, rgba(56, 189, 248, 0.09) 0px, transparent 50%),
-      radial-gradient(at 85% 20%, rgba(129, 140, 248, 0.08) 0px, transparent 50%),
-      radial-gradient(at 50% 85%, rgba(16, 185, 129, 0.06) 0px, transparent 50%);
+      radial-gradient(ellipse 65% 55% at 12% 14%, rgba(56, 189, 248, 0.22) 0px, transparent 60%),
+      radial-gradient(ellipse 60% 50% at 88% 18%, rgba(129, 140, 248, 0.22) 0px, transparent 58%),
+      radial-gradient(ellipse 65% 55% at 50% 92%, rgba(16, 185, 129, 0.18) 0px, transparent 62%),
+      radial-gradient(circle at 50% 45%, rgba(30, 58, 138, 0.24) 0px, transparent 70%);
+    background-attachment: fixed;
     min-height: 100vh;
     color: #f1f5f9;
     overflow-x: hidden;
@@ -26,18 +28,18 @@
 }
 
 .liquid-glass {
-  background: rgba(15, 23, 42, 0.62);
+  background: rgba(15, 27, 51, 0.68);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 10px 36px 0 rgba(2, 6, 23, 0.42);
 }
 
 .liquid-glass-card {
-  background: rgba(20, 30, 52, 0.55);
+  background: rgba(20, 35, 64, 0.62);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -45,10 +47,10 @@
 }
 
 .liquid-glass-card:hover {
-  background: rgba(30, 41, 69, 0.72);
-  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(30, 48, 84, 0.78);
+  border-color: rgba(56, 189, 248, 0.42);
   transform: translateY(-2px);
-  box-shadow: 0 12px 30px -10px rgba(56, 189, 248, 0.18);
+  box-shadow: 0 12px 30px -10px rgba(56, 189, 248, 0.24);
 }
 
 .hex-badge {
@@ -58,17 +60,22 @@
 .bg-grid {
   background-size: 40px 40px;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
 }
 
 .fade-switch {
-  transition: opacity 0.22s ease, transform 0.22s ease;
+  transition: opacity 0.22s ease, transform 0.22s ease, filter 0.22s ease;
 }
 
 .switching {
-  opacity: 0;
-  transform: scale(0.98);
+  opacity: 0.72;
+  transform: scale(0.99);
+}
+
+.routing-pulse {
+  opacity: 0.68;
+  filter: saturate(1.15);
 }
 
 .tooltip-wrap:hover .tooltip-box,

@@ -14,9 +14,10 @@ import {
   GraduationCap,
   KeyRound,
   Loader2,
+  Mic,
+  MicOff,
   PlayCircle,
   Search,
-  ShieldCheck,
 } from 'lucide-react';
 import type {
   ActiveBoardState,
@@ -79,6 +80,7 @@ export default function App() {
   const [isRouting, setIsRouting] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isListening, setIsListening] = useState(false);
   const [selectedSide, setSelectedSide] = useState<'A' | 'B' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
@@ -93,6 +95,7 @@ export default function App() {
   const settingsRef = useRef(modelSettings);
   const langRef = useRef(langPref);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const sessionCounterRef = useRef(1);
 
   const copy = UI_COPY[langPref.uiLocale];
@@ -329,6 +332,57 @@ export default function App() {
     await runFreshSessionRouting(freshQuery);
   };
 
+  const handleToggleVoice = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (typeof SpeechRec !== 'function') {
+      setRouteNotice(
+        isRtl
+          ? 'זיהוי קולי אינו נתמך בדפדפן זה (נתמך ב-Chrome / Edge).'
+          : 'Voice input is not supported in this browser (try Chrome or Edge).'
+      );
+      return;
+    }
+    try {
+      const recognition = new (SpeechRec as new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      })();
+      recognition.lang = langRef.current.uiLocale === 'he' ? 'he-IL' : 'en-US';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results)
+          .map((r) => r[0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setSearchQuery(transcript);
+        }
+      };
+      recognition.onerror = () => setIsListening(false);
+      recognition.onend = () => setIsListening(false);
+      recognitionRef.current = recognition;
+      setRouteNotice(null);
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
   const handleSaveSettings = (next: ModelSettings) => {
     saveModelSettings(next);
     setModelSettings(next);
@@ -387,11 +441,13 @@ export default function App() {
       {/* Top Glassmorphic Header Bar */}
       <header className="w-full px-4 sm:px-8 pt-4 pb-2 z-30">
         <div className="max-w-7xl mx-auto liquid-glass rounded-2xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-          {/* Brand & Shield Indicator */}
+          {/* Brand & Custom Learning Router Prism Logo */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo.svg"
+              alt="Learning Router Logo"
+              className="w-10 h-10 rounded-xl shadow-md shadow-sky-500/20 shrink-0"
+            />
             <div className="flex items-center gap-2">
               <span className="font-bold text-sm sm:text-base tracking-wide text-slate-100 whitespace-nowrap">
                 {copy.brandTitle}
@@ -596,17 +652,30 @@ export default function App() {
 
       {routeNotice && (
         <div className="w-full px-4 sm:px-8 pt-2">
-          <p role="status" className="max-w-4xl mx-auto text-center text-xs text-amber-300">
+          <p
+            role="status"
+            className="max-w-3xl mx-auto text-center text-xs sm:text-sm text-amber-200 bg-amber-500/15 border border-amber-400/40 rounded-xl px-4 py-2"
+          >
             {routeNotice}
           </p>
         </div>
       )}
 
       {/* Main Visual Grid: 3 Columns (Cards A | 2 Center Cubes A & B | Cards B) */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 flex items-center">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 flex items-center relative">
+        {isRouting && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+            <div className="liquid-glass rounded-2xl px-5 py-3 border border-sky-400/40 shadow-2xl flex items-center gap-3">
+              <Loader2 className="w-5 h-5 text-sky-400 animate-spin" />
+              <span className="text-sm font-semibold text-sky-100">
+                {isRtl ? 'גוזר מחשבה ובונה 2 כיווני חקירה...' : 'Slicing thought material into 2 paths...'}
+              </span>
+            </div>
+          </div>
+        )}
         <div
           className={`w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-center fade-switch ${
-            isSwitching || isRouting ? 'switching' : ''
+            isRouting ? 'routing-pulse' : isSwitching ? 'switching' : ''
           }`}
         >
           {/* Concept A Channels Column */}
@@ -765,6 +834,20 @@ export default function App() {
               placeholder={copy.searchPlaceholder}
               className="flex-1 bg-transparent text-white placeholder-slate-400 text-sm sm:text-base outline-none py-2"
             />
+            <button
+              type="button"
+              onClick={handleToggleVoice}
+              disabled={isRouting}
+              title={isRtl ? 'הפעלה קולית' : 'Voice input'}
+              aria-label={isRtl ? 'הפעלה קולית' : 'Voice input'}
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                isListening
+                  ? 'bg-rose-500/25 border-rose-400/60 text-rose-300 animate-pulse'
+                  : 'bg-slate-800/70 hover:bg-slate-700/80 border-white/10 text-slate-300 hover:text-sky-300'
+              }`}
+            >
+              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
             <button
               type="submit"
               disabled={isRouting || !searchQuery.trim()}
