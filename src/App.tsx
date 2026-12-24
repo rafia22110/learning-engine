@@ -437,7 +437,21 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between">
+    <div className="min-h-screen flex flex-col justify-between relative overflow-hidden">
+      {/* Custom Brand Backdrop (RAFAEL/A CVART) */}
+      <div
+        aria-hidden="true"
+        className={`fixed inset-0 z-0 flex items-center justify-center pointer-events-none select-none transition-opacity duration-500 ${
+          isRouting ? 'opacity-30' : 'opacity-[0.16]'
+        }`}
+      >
+        <img
+          src="/bg-brand.png"
+          alt=""
+          className="w-[min(82vw,760px)] max-h-[70vh] object-contain drop-shadow-[0_0_48px_rgba(56,189,248,0.28)]"
+        />
+      </div>
+
       {/* Top Glassmorphic Header Bar */}
       <header className="w-full px-4 sm:px-8 pt-4 pb-2 z-30">
         <div className="max-w-7xl mx-auto liquid-glass rounded-2xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
