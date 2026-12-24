@@ -293,22 +293,9 @@ export default function App() {
           applyRenderedPayload(payload, meta);
         },
         getState: () => ({
-          sessionId: boardRef.current.sessionId,
           ageProfile: ageRef.current,
-          inquiryMode: inquiryRef.current,
-          uiLocale: langRef.current.uiLocale,
           language: langRef.current.outputLanguage,
           stateless: true,
-          selectedConcept:
-            selectedSideRef.current === 'A'
-              ? boardRef.current.conceptA.title
-              : selectedSideRef.current === 'B'
-                ? boardRef.current.conceptB.title
-                : null,
-          previousConceptTitlesToReplace: [
-            boardRef.current.conceptA.title,
-            boardRef.current.conceptB.title,
-          ],
         }),
         setAgeProfile: (age: AgeProfile) => handleAgeChange(age),
         selectConcept: (side: 'A' | 'B') => handleSelectConcept(side),
@@ -329,15 +316,17 @@ export default function App() {
     e.preventDefault();
     const val = searchQuery.trim();
     if (!val || isRouting) return;
-    const anchorTitle =
+    const cubeText =
       selectedSide === 'A'
         ? board.conceptA.title
         : selectedSide === 'B'
           ? board.conceptB.title
-          : null;
-    const routedQuery = anchorTitle ? `${val} (linked topic: ${anchorTitle})` : val;
+          : '';
+    // Pure stateless composition: selected cube text + user's text = one brand-new query
+    const freshQuery = cubeText ? `${cubeText} — ${val}` : val;
     setSearchQuery('');
-    await runFreshSessionRouting(routedQuery);
+    setSelectedSide(null);
+    await runFreshSessionRouting(freshQuery);
   };
 
   const handleSaveSettings = (next: ModelSettings) => {
@@ -759,29 +748,6 @@ export default function App() {
               </div>
             </div>
           </div>
-
-          {/* Selected Concept Context Anchor Pill (when green checkmark is toggled) */}
-          {selectedSide && (
-            <div className="flex justify-center">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>
-                  {isRtl ? 'מקושר לנושא:' : 'Linked topic:'}{' '}
-                  <strong className="text-white">
-                    {selectedSide === 'A' ? board.conceptA.title : board.conceptB.title}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSide(null)}
-                  aria-label="Clear selected concept"
-                  className="text-emerald-300/80 hover:text-white ms-1 cursor-pointer"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-          )}
 
           {/* Bottom Search Input Bar */}
           <form

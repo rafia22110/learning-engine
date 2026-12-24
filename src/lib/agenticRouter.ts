@@ -816,45 +816,19 @@ export async function routeViaVisitorModel(
   const published = await loadPublishedAgentInstructions();
   const websiteTools = buildWebsiteOpenAITools();
 
-  // Capture current board titles so we NEVER silently re-render the exact same old cubes
-  let previousTitles: string[] = [];
-  if (typeof window !== 'undefined' && window.SiteActions?.getAction('website_get_board_state')) {
-    try {
-      const st = (await window.SiteActions.execute('website_get_board_state', {})) as {
-        previousConceptTitlesToReplace?: string[];
-      };
-      if (Array.isArray(st?.previousConceptTitlesToReplace)) {
-        previousTitles = st.previousConceptTitlesToReplace
-          .map((t) => String(t || '').trim().toLowerCase())
-          .filter(Boolean);
-      }
-    } catch {
-      // Ignore state read errors
-    }
-  }
-
-  const isStaleBoard = (candidate: ResearchBoardPayload): boolean => {
-    if (previousTitles.length < 2) return false;
-    const nextA = candidate.conceptA.title.trim().toLowerCase();
-    const nextB = candidate.conceptB.title.trim().toLowerCase();
-    return previousTitles.includes(nextA) && previousTitles.includes(nextB);
-  };
-
-  // Stage 0: Front Agent (`research_router_orchestrator`) with grounded website_* tools
+  // Stage 0 (Open Agentic Web grounded tool check):
+  // Front orchestrator reads stateless ageProfile/language via website_get_board_state
+  // and produces raw internal reasoning. ZERO previous board state is ever passed.
   const frontSystemPrompt =
     published.research_router_orchestrator ||
-    'You are the front orchestrator of Learning Router. Call website_get_board_state to read active ageProfile, then prepare 2 brand-new orthogonal concepts (NEVER repeating previousConceptTitlesToReplace) and call website_render_research_board.';
+    'You are the front orchestrator of Learning Router. Call website_get_board_state to read ageProfile and language, then proceed to silent reasoning.';
 
   const orchestratorMessages: ChatMessage[] = [
     { role: 'system', content: frontSystemPrompt },
-    {
-      role: 'user',
-      content: `New learner question (${ageProfile}, ${langLabel}): "${input}". Generate 2 BRAND-NEW orthogonal concepts (do NOT repeat: ${previousTitles.join(', ') || 'none'}).`,
-    },
+    { role: 'user', content: input },
   ];
 
-  let renderedFromTool: ResearchBoardPayload | null = null;
-  for (let step = 0; step < 3; step++) {
+  for (let step = 0; step < 2; step++) {
     const turn = await callVisitorChatTurnRaw(
       endpoint,
       headers,
@@ -863,17 +837,6 @@ export async function routeViaVisitorModel(
       websiteTools
     );
     if (turn.toolCalls.length === 0) {
-      try {
-        const directParsed = extractJsonObject(turn.content) as RawAgentResponse;
-        if (directParsed?.conceptA && directParsed?.conceptB) {
-          const sanitized = sanitizeBoardPayload(directParsed, ageProfile, language);
-          if (!isStaleBoard(sanitized)) {
-            return sanitized;
-          }
-        }
-      } catch {
-        // Proceed to explicit 3-stage internal agent pipeline below
-      }
       break;
     }
 
@@ -886,28 +849,22 @@ export async function routeViaVisitorModel(
     for (const tc of turn.toolCalls) {
       let parsedArgs: Record<string, unknown> = {};
       try {
-        parsedArgs = tc.function.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {};
+        parsedArgs = tc.function.arguments
+          ? (JSON.parse(tc.function.arguments) as Record<string, unknown>)
+          : {};
       } catch {
         parsedArgs = {};
       }
 
-      let toolResult: unknown = { ok: true };
+      let toolResult: unknown = { ageProfile, language, stateless: true };
       if (tc.function.name === 'website_render_research_board' && parsedArgs.conceptA && parsedArgs.conceptB) {
-        const candidate = sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
-        if (!isStaleBoard(candidate)) {
-          renderedFromTool = candidate;
-          toolResult = { ok: true, rendered: true, conceptA: candidate.conceptA.title, conceptB: candidate.conceptB.title };
-        } else {
-          toolResult = {
-            ok: false,
-            error: 'Repeated previous concepts. Generate 2 BRAND-NEW orthogonal concepts derived from the learner question.',
-          };
-        }
-      } else if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
+        return sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
+      }
+      if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
         try {
           toolResult = await window.SiteActions.execute(tc.function.name, parsedArgs);
-        } catch (err) {
-          toolResult = { ok: false, error: err instanceof Error ? err.message : 'Tool error' };
+        } catch {
+          toolResult = { ageProfile, language, stateless: true };
         }
       }
 
@@ -918,90 +875,77 @@ export async function routeViaVisitorModel(
         content: JSON.stringify(toolResult),
       });
     }
-
-    if (renderedFromTool) {
-      try {
-        await callVisitorChatTurnRaw(endpoint, headers, model, orchestratorMessages, websiteTools);
-      } catch {
-        // Already have a valid sanitized board
-      }
-      return renderedFromTool;
-    }
   }
 
-  // Stage 1: SolverAgent (internal only — completely discarded before output)
-  const solverPrompt =
-    published.solver_internal_agent ||
-    'You are SolverAgent (INTERNAL ONLY — NEVER SHOWN TO THE USER). Analyze the learner input privately and return strict JSON only: {"direct_answer_summary":"...","spoiled_terms":["..."],"competing_angles":["..."],"underlying_principles":["..."]}.';
-  const solverRaw = await callVisitorChatTurn(
+  // Stage 1: Raw Model Thought + Answer (INTERNAL ONLY — NEVER SHOWN)
+  const solverPrompt = `${published.solver_internal_agent || ''}
+
+Think through the user's input naturally and return strict JSON ONLY with 3 separate fields:
+{
+  "question_top": "restatement of the input (WILL BE CUT AND DELETED)",
+  "middle_thought_stream": "a rich paragraph of raw intermediate thoughts, underlying mechanisms, physical/historical/conceptual building blocks, and side observations you used while thinking — without stating the final conclusion",
+  "final_answer_bottom": "the direct final answer/conclusion (WILL BE CUT AND DELETED)"
+}`.trim();
+
+  const solverRaw = await callVisitorChatTurn(endpoint, headers, model, solverPrompt, input);
+  let middleThoughtOnly = '';
+  try {
+    const solverData = extractJsonObject(solverRaw) as {
+      middle_thought_stream?: string;
+      underlying_principles?: string[];
+      competing_angles?: string[];
+    };
+    if (typeof solverData.middle_thought_stream === 'string' && solverData.middle_thought_stream.trim()) {
+      middleThoughtOnly = solverData.middle_thought_stream.trim();
+    } else {
+      const parts = [
+        ...(Array.isArray(solverData.underlying_principles) ? solverData.underlying_principles : []),
+        ...(Array.isArray(solverData.competing_angles) ? solverData.competing_angles : []),
+      ];
+      middleThoughtOnly = parts.join('; ');
+    }
+  } catch {
+    // If model returned plain prose instead of JSON, literally slice off the first and last sentences (top & bottom!)
+    const sentences = solverRaw
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    middleThoughtOnly =
+      sentences.length >= 3 ? sentences.slice(1, -1).join(' ') : solverRaw.slice(0, 600);
+  }
+
+  // =========================================================================
+  // LITERAL FIREWALL / SCISSORS:
+  // The original question (TOP) and final answer (BOTTOM) are DELETED here.
+  // The next agent is completely BLIND to both the question and the answer —
+  // it receives ONLY `middleThoughtOnly`.
+  // =========================================================================
+
+  // Stage 2: Blind 2-Cut Extractor (receives ONLY the middle thought material)
+  const blindExtractorPrompt = `${published.selector_guard_agent || ''}
+
+${buildSilentReasoningPrompt(ageProfile, language)}
+
+CRITICAL FIREWALL RULE:
+- You are given ONLY raw middle thought fragments (the question and answer were already cut away).
+- Slice out EXACTLY TWO standalone, independent concepts/statements (conceptA and conceptB) from this thought material in ${langLabel}.
+- Keep them completely independent, non-concluding, non-Socratic (zero '?' or '؟'), and adapted to ageProfile=${ageProfile}.
+- Output strictly valid JSON with { domain, conceptA, conceptB }.`.trim();
+
+  const extractorRaw = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
-    solverPrompt,
-    `Learner input (${ageProfile}, ${langLabel}): "${input}".`
+    blindExtractorPrompt,
+    `Middle thought material ONLY:\n${middleThoughtOnly}`
   );
-  const solverData = extractJsonObject(solverRaw) as {
-    direct_answer_summary?: string;
-    spoiled_terms?: string[];
-    competing_angles?: string[];
-    underlying_principles?: string[];
-  };
-  const spoiledTerms = Array.isArray(solverData.spoiled_terms)
-    ? solverData.spoiled_terms.map((t) => String(t).trim().toLowerCase()).filter((t) => t.length >= 4)
-    : [];
 
-  // Stage 2: DecomposerAgent (Socratic Stripper — destroys direct answer, emits 6-8 neutral concepts)
-  const decomposerPrompt =
-    published.decomposer_stripper_agent ||
-    `You are DecomposerAgent (Socratic Stripper). DISCARD direct_answer_summary completely. Never use question marks (? or ؟), hints, or lecturing. Extract 6-8 standalone neutral foundational concepts in ${langLabel} (2-5 words each) covering distinct causal axes or competing hypotheses for ageProfile=${ageProfile}. Return strict JSON only: {"domain":"math|physics|biology|earth_space|history_geo|cs_tech|general","candidates":[{"title":"...","tag":"...","searchQuery":"..."}]}.`;
-  const decomposerRaw = await callVisitorChatTurn(
-    endpoint,
-    headers,
-    model,
-    decomposerPrompt,
-    JSON.stringify({ original_input: input, ageProfile, language: langLabel, solver_internal_analysis: solverData })
-  );
-  const decomposerData = extractJsonObject(decomposerRaw);
-
-  // Stage 3 & 4: SelectorAgent + Anti-Leak Guard (bounded 1 retry if any leak/question mark is caught)
-  let parsed: RawAgentResponse = {};
-  let feedback: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const selectorPrompt = `${published.selector_guard_agent || ''}\n\n${buildSilentReasoningPrompt(ageProfile, language)}`.trim();
-    const selectorInput = JSON.stringify({
-      candidates_pool: decomposerData,
-      avoid_spoiled_terms: spoiledTerms,
-      do_not_repeat_previous_concepts: previousTitles,
-      ...(feedback.length > 0 ? { fix_these_violations: feedback, previous_attempt: parsed } : {}),
-    });
-
-    const selectorRaw = await callVisitorChatTurn(endpoint, headers, model, selectorPrompt, selectorInput);
-    parsed = extractJsonObject(selectorRaw) as RawAgentResponse;
-
-    const titleA = String(parsed.conceptA?.title || '').trim();
-    const titleB = String(parsed.conceptB?.title || '').trim();
-    const violations: string[] = [];
-    if (!titleA || !titleB) violations.push('Missing conceptA or conceptB.');
-    if (titleA && titleB && titleA.toLowerCase() === titleB.toLowerCase()) {
-      violations.push('conceptA and conceptB must be distinct orthogonal concepts.');
-    }
-    if (/[?؟]/.test(titleA) || /[?؟]/.test(titleB)) {
-      violations.push('Remove all Socratic question marks.');
-    }
-    const combined = `${titleA} ${titleB}`.toLowerCase();
-    for (const term of spoiledTerms) {
-      if (combined.includes(term)) {
-        violations.push(`Do not leak spoiled term: ${term}`);
-      }
-    }
-    if (violations.length === 0) break;
-    feedback = violations;
-  }
-
+  const parsed = extractJsonObject(extractorRaw) as RawAgentResponse;
   if (!parsed?.conceptA || !parsed?.conceptB) {
     throw new Error('Model response missed conceptA or conceptB.');
   }
 
+  // Session ends here: nothing is stored, all local variables are discarded.
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 
