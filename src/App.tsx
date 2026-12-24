@@ -318,15 +318,15 @@ export default function App() {
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const val = searchQuery.trim();
-    if (!val || isRouting) return;
     const cubeText =
       selectedSide === 'A'
         ? board.conceptA.title
         : selectedSide === 'B'
           ? board.conceptB.title
           : '';
-    // Pure stateless composition: selected cube text + user's text = one brand-new query
-    const freshQuery = cubeText ? `${cubeText} — ${val}` : val;
+    if ((!val && !cubeText) || isRouting) return;
+    // All 3 modes supported: question only, cube + question, or cube alone
+    const freshQuery = cubeText && val ? `${cubeText} — ${val}` : cubeText || val;
     setSearchQuery('');
     setSelectedSide(null);
     await runFreshSessionRouting(freshQuery);
@@ -864,7 +864,7 @@ export default function App() {
             </button>
             <button
               type="submit"
-              disabled={isRouting || !searchQuery.trim()}
+              disabled={isRouting || (!searchQuery.trim() && !selectedSide)}
               className="px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {isRouting ? (

@@ -721,100 +721,107 @@ export async function routeViaVisitorModel(
   }
 
   // =========================================================================
-  // STAGE 1: Plain internal model response (NEVER shown, ZERO memory, high entropy).
+  // STEP 1: Plain model call (zero history, no "multi-paragraph" framing).
   // =========================================================================
   const nonce = Math.random().toString(36).slice(2, 8);
   const rawAnswer = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
-    `[Session ${nonce}] Write a thorough, multi-paragraph explanation in ${langLabel} covering background context, side mechanisms, materials, historical analogies, and related phenomena.`,
+    `[${nonce}] Write a clear explanation in ${langLabel}.`,
     input,
-    0.85
+    0.7
   );
 
   // =========================================================================
-  // LITERAL CODE-LEVEL SCISSORS (JavaScript — NOT an LLM):
-  // 1. Physically delete the TOP 25% (question/topic restatement)
-  // 2. Physically delete the BOTTOM 35% (final answer/conclusion)
-  // 3. Pick ONLY 2 random isolated middle sentences (so the main answer cannot survive)
-  // 4. Physically strip every content word (3+ chars, including Hebrew prefixes) from input
+  // STEP 2: Pure JS code cut — delete TOP (question) & BOTTOM (answer) FIRST,
+  // then cut 2 raw sentences (sentenceA, sentenceB) from ONLY what remains.
   // =========================================================================
-  const sentences = rawAnswer
-    .replace(/\r?\n+/g, ' ')
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 20);
+  const cleanedRaw = rawAnswer.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
+  const topCut = Math.floor(cleanedRaw.length * 0.25);
+  const bottomCut = Math.max(topCut + 60, Math.floor(cleanedRaw.length * 0.65));
+  const middleOnly = cleanedRaw.slice(topCut, bottomCut).trim();
 
-  let middleSlice: string;
-  if (sentences.length >= 5) {
-    const startIdx = Math.max(1, Math.floor(sentences.length * 0.25));
-    const endIdx = Math.max(startIdx + 2, Math.floor(sentences.length * 0.65));
-    const pool = sentences.slice(startIdx, endIdx);
-    const idx1 = Math.floor(Math.random() * pool.length);
-    const idx2 = pool.length > 1 ? (idx1 + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length : idx1;
-    middleSlice = idx1 === idx2 ? pool[idx1] : `${pool[idx1]} ${pool[idx2]}`;
-  } else {
-    const startChar = Math.floor(rawAnswer.length * 0.25);
-    const endChar = Math.max(startChar + 80, Math.floor(rawAnswer.length * 0.65));
-    middleSlice = rawAnswer.slice(startChar, endChar);
-  }
-
-  // Strip content words from the user's input (including Hebrew single-letter prefixes ה/ב/ל/מ/ו/ש/כ)
+  // Strip any words from the user's input (including Hebrew single-letter prefixes)
   const rawWords = input
     .toLowerCase()
     .split(/[\s,.;:!?()\[\]"'—\-/]+/)
     .filter((w) => w.length >= 3);
-  const expandedRoots = new Set<string>();
+  const roots = new Set<string>();
   for (const w of rawWords) {
-    expandedRoots.add(w);
+    roots.add(w);
     if (/^[הבלמושכ]/.test(w) && w.length >= 4) {
-      expandedRoots.add(w.slice(1));
+      roots.add(w.slice(1));
     }
   }
-  let blindSnippet = middleSlice;
-  for (const w of expandedRoots) {
+  let strippedMiddle = middleOnly;
+  for (const w of roots) {
     const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    blindSnippet = blindSnippet.replace(new RegExp(escaped, 'gi'), ' ');
+    strippedMiddle = strippedMiddle.replace(new RegExp(escaped, 'gi'), ' ');
   }
-  blindSnippet = blindSnippet.replace(/\s+/g, ' ').trim();
-  if (blindSnippet.length < 30) {
-    blindSnippet = middleSlice.trim();
+  strippedMiddle = strippedMiddle.replace(/\s+/g, ' ').trim();
+  if (strippedMiddle.length < 30) {
+    strippedMiddle = middleOnly;
+  }
+
+  // Now split ONLY the surviving stripped middle into sentences and pick 2 separate sentences
+  const midSentences = strippedMiddle
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12);
+
+  let sentenceA: string;
+  let sentenceB: string;
+  if (midSentences.length >= 2) {
+    const idxA = Math.floor(Math.random() * midSentences.length);
+    const idxB = (idxA + 1 + Math.floor(Math.random() * (midSentences.length - 1))) % midSentences.length;
+    sentenceA = midSentences[idxA];
+    sentenceB = midSentences[idxB];
+  } else {
+    const half = Math.floor(strippedMiddle.length / 2);
+    sentenceA = strippedMiddle.slice(0, half).trim() || strippedMiddle;
+    sentenceB = strippedMiddle.slice(half).trim() || strippedMiddle;
   }
 
   // =========================================================================
-  // STAGE 2: 100% BLIND EXTRACTOR (brand-new stateless HTTP request, ZERO memory).
-  // Never sees the user's input, never sees the answer, ZERO Socratic rules.
+  // STEP 3: TWO COMPLETELY ISOLATED SUB-AGENTS (parallel, zero shared context).
+  // Sub-Agent A sees ONLY sentenceA. Sub-Agent B sees ONLY sentenceB.
+  // Neither sees the original input, neither sees the answer, neither sees the other.
+  // Each asks: "What is this? What 3 age-appropriate paths would I explore?"
   // =========================================================================
-  const blindNonce = Math.random().toString(36).slice(2, 8);
-  const blindExtractorPrompt = `[Stateless ${blindNonce}] You are given two isolated, cut text sentences with NO context, NO question, and NO conclusion.
-Pick EXACTLY TWO peripheral, standalone side concepts or phenomena (2-4 crisp words each) in ${langLabel} appropriate for age tier "${ageProfile}".
-Rules:
-- NEVER try to guess the original question or answer.
-- NO answers, NO explanations, NO hints, NO question marks (? or ؟).
-- The two concepts must be completely independent of each other.
+  const runIsolatedSubAgent = async (sentence: string): Promise<RawAgentConcept & { domain?: AcademicDomain }> => {
+    const subNonce = Math.random().toString(36).slice(2, 8);
+    const subPrompt = `[${subNonce}] You received a single standalone text fragment.
+Look at it fresh and decide: what is this concept, and what 3 external ways would a learner at age tier "${ageProfile}" explore it (1: read, 2: video, 3: practice)?
+Write all text in ${langLabel}. Do NOT use question marks (? or ؟).
 Return ONLY valid JSON:
 {
   "domain": "math | physics | biology | earth_space | history_geo | cs_tech | general",
-  "conceptA": { "title": "2-4 words in ${langLabel}", "tag": "2-3 neutral words in ${langLabel}", "searchQuery": "short search phrase" },
-  "conceptB": { "title": "2-4 words in ${langLabel}", "tag": "2-3 neutral words in ${langLabel}", "searchQuery": "short search phrase" }
+  "title": "2-4 crisp words naming this concept in ${langLabel}",
+  "tag": "2-3 neutral words in ${langLabel}",
+  "searchQuery": "clean short search query",
+  "channels": [
+    { "type": "read", "title": "short reading label in ${langLabel}", "url": "https://...", "desc": "3-6 keywords in ${langLabel}" },
+    { "type": "video", "title": "short video label in ${langLabel}", "url": "https://www.youtube.com/results?search_query=...", "desc": "3-6 keywords in ${langLabel}" },
+    { "type": "practice", "title": "short practice label in ${langLabel}", "url": "https://...", "desc": "3-6 keywords in ${langLabel}" }
+  ]
 }`;
+    const raw = await callVisitorChatTurn(endpoint, headers, model, subPrompt, sentence, 0.85);
+    return extractJsonObject(raw) as RawAgentConcept & { domain?: AcademicDomain };
+  };
 
-  const extractorRaw = await callVisitorChatTurn(
-    endpoint,
-    headers,
-    model,
-    blindExtractorPrompt,
-    `Isolated sentences:\n${blindSnippet}`,
-    0.9
-  );
+  const [subA, subB] = await Promise.all([
+    runIsolatedSubAgent(sentenceA),
+    runIsolatedSubAgent(sentenceB),
+  ]);
 
-  const parsed = extractJsonObject(extractorRaw) as RawAgentResponse;
-  if (!parsed?.conceptA || !parsed?.conceptB) {
-    throw new Error('Model response missed conceptA or conceptB.');
-  }
+  const parsed: RawAgentResponse = {
+    domain: subA.domain || subB.domain,
+    conceptA: subA,
+    conceptB: subB,
+  };
 
-  // Deterministically attach 3 age-adapted external learning channels per concept; zero state kept.
+  // STEP 4: Enforce age-safe URLs & return — zero state retained.
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 
