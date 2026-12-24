@@ -45,6 +45,12 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      // Proxy directly to the real Python AG2 1.4.4 server (agent-ag2/server.py on port 8085)
+      proxy: {
+        '/api': 'http://127.0.0.1:8085',
+        '/mcp': 'http://127.0.0.1:8085',
+        '/health': 'http://127.0.0.1:8085',
+      },
     },
   };
 });

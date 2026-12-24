@@ -867,9 +867,6 @@ export async function routeViaVisitorModel(
       }
 
       let toolResult: unknown = { ageProfile, language, stateless: true };
-      if (tc.function.name === 'website_render_research_board' && parsedArgs.conceptA && parsedArgs.conceptB) {
-        return sanitizeBoardPayload(parsedArgs as RawAgentResponse, ageProfile, language);
-      }
       if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
         try {
           toolResult = await window.SiteActions.execute(tc.function.name, parsedArgs);
@@ -995,6 +992,55 @@ export async function routeViaServerAgent(
   return sanitizeBoardPayload(data, ageProfile, language);
 }
 
+export async function routeViaAg2Server(
+  input: string,
+  ageProfile: AgeProfile,
+  settings: ModelSettings,
+  language = 'en'
+): Promise<ResearchBoardPayload> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (settings.apiKey.trim()) {
+    headers.Authorization = `Bearer ${settings.apiKey.trim()}`;
+    headers['X-LLM-Provider'] = settings.provider === 'mcp' ? 'perplexity' : settings.provider;
+    if (settings.baseUrl.trim()) {
+      headers['X-LLM-Base-Url'] = resolveEffectiveBaseUrl(settings);
+    }
+    if (settings.model.trim()) {
+      headers['X-LLM-Model'] = settings.model.trim();
+    }
+  }
+
+  const response = await fetch('/api/route-learning', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ input, ageProfile, language }),
+  });
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('NO_AG2_BACKEND');
+  }
+
+  const data = (await response.json()) as RawAgentResponse & {
+    error?: string;
+    detail?: string;
+    code?: string;
+  };
+
+  if (!response.ok) {
+    if (data.code === 'NO_SERVER_KEY' || response.status === 404 || response.status === 503) {
+      throw new Error('NO_AG2_BACKEND');
+    }
+    throw new Error(data.detail || data.error || `AG2 server error (${response.status})`);
+  }
+
+  if (!data?.conceptA || !data?.conceptB) {
+    throw new Error('AG2 agent response missed conceptA or conceptB.');
+  }
+
+  return sanitizeBoardPayload(data, ageProfile, language);
+}
+
 export async function runLearningAgent(
   input: string,
   ageProfile: AgeProfile,
@@ -1004,6 +1050,22 @@ export async function runLearningAgent(
   if (settings.provider === 'mcp' && settings.mcpUrl.trim()) {
     const payload = await routeViaMcpServer(input, ageProfile, settings, language);
     return { payload, source: 'mcp-agent' };
+  }
+
+  // On localhost / whenever the real Python AG2 1.4.4 backend is running, route through AG2!
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  if (isLocalHost) {
+    try {
+      const payload = await routeViaAg2Server(input, ageProfile, settings, language);
+      return { payload, source: 'mcp-agent' };
+    } catch (err) {
+      if (!(err instanceof Error) || err.message !== 'NO_AG2_BACKEND') {
+        throw err;
+      }
+    }
   }
 
   if (settings.provider !== 'mcp' && settings.apiKey.trim()) {

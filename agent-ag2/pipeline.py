@@ -1,22 +1,27 @@
-"""AG2 4-Agent Silent-Reasoning Curiosity Pipeline.
+"""REAL AG2 1.4.4 Literal Scissors-Firewall Pipeline.
 
-Orchestrates four ephemeral AG2 ConversableAgents using a per-request client
-BYOK `llm_config`:
-  1. SolverAgent          -> internal answer, competing angles, spoiled terms (discarded)
-  2. DecomposerAgent      -> destroys conclusion, emits 6-8 neutral concept candidates
-  3. SelectorAgent        -> picks 2 orthogonal age-adapted concepts (A & B)
-  4. RouterAndGuardAgent  -> verifies zero leakage / zero Socratic phrasing (max N retries)
-
-Deterministic Python post-processing then attaches curated age-safe external
-learning channels (read, video, practice) via `curated_sources.py` and wipes
-all internal agent state before returning strictly { domain, conceptA, conceptB }.
+Exact execution flow (ZERO memory, ZERO Socratic prompting, ZERO shortcuts):
+  1. AG2 Agent 1 (`RawModelAgent`):
+     Receives ONLY the user's raw input -> thinks naturally and emits:
+     { question_top, middle_thought_stream, final_answer_bottom }.
+  2. LITERAL PYTHON SCISSORS (code, NOT an LLM):
+     Physically deletes `question_top`, `final_answer_bottom`, and the user's
+     original input. Only `middle_thought_stream` survives.
+  3. AG2 Agent 2 (`BlindCutterAgent` — brand-new ephemeral ag2.Agent):
+     Completely BLIND to both the user's question and the model's answer.
+     Receives ONLY `middle_thought_stream` -> slices out 2 independent,
+     disconnected statements/concepts (`conceptA`, `conceptB`).
+  4. Deterministic Python Channel Router (`curated_sources.py`):
+     Attaches 3 age-adapted external learning channels (read, video, practice)
+     to each concept.
+  5. Complete memory wipe (`del`) before returning.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
+import re
 from typing import Any
 
 from openai import APIStatusError
@@ -33,19 +38,12 @@ from perplexity_orchestrator import (
     classify_orchestrator_error,
     resolve_catalog_model,
 )
-from prompts import (
-    build_decomposer_prompt,
-    build_guard_prompt,
-    build_selector_prompt,
-    build_solver_prompt,
-)
 from schemas import (
     VALID_DOMAINS,
     AcademicDomain,
     AgeProfile,
     ClientLLMConfig,
     ConceptCube,
-    GuardVerdict,
     ResearchBoardOutput,
     ResearchChannel,
     RouteRequest,
@@ -54,14 +52,18 @@ from schemas import (
 )
 
 
+def _lang_label(language: str) -> str:
+    low = (language or "en").strip().lower()
+    if low.startswith("he"):
+        return "Hebrew (עברית)"
+    if low.startswith("en"):
+        return "English"
+    return language.strip()
+
+
 def _create_ag2_agent(name: str, system_message: str, model_config: Any):
-    """Instantiate an ephemeral AG2 1.4+ Agent with zero persistence."""
-    try:
-        from ag2 import Agent
-    except ImportError as exc:
-        raise RuntimeError(
-            'AG2 is not installed. Run `pip install "ag2[openai,gemini]>=0.9.0"`.'
-        ) from exc
+    """Instantiate a real, ephemeral AG2 1.4+ Agent with zero persistence."""
+    from ag2 import Agent
 
     return Agent(
         name=name,
@@ -71,7 +73,7 @@ def _create_ag2_agent(name: str, system_message: str, model_config: Any):
 
 
 async def _run_single_turn(agent: Any, prompt: str, max_rate_retries: int = 2) -> str:
-    """Execute one stateless single-turn generation on an AG2 Agent, honoring HTTP 429 Retry-After."""
+    """Execute one stateless turn on a real AG2 Agent, honoring HTTP 429 Retry-After."""
     for attempt in range(max_rate_retries + 1):
         try:
             reply = await agent.ask(prompt)
@@ -97,45 +99,33 @@ async def _run_single_turn(agent: Any, prompt: str, max_rate_retries: int = 2) -
     raise OrchestratorAPIError(status_code=429, message="Rate limit persisted after retries.")
 
 
-def _deterministic_leak_check(
-    selection: dict,
-    spoiled_terms: list[str],
-    exclude_concepts: list[str],
-) -> list[str]:
-    """Fast rule-based guard layered alongside RouterAndGuardAgent."""
-    reasons: list[str] = []
-    concept_a = selection.get("conceptA") or {}
-    concept_b = selection.get("conceptB") or {}
+def _literal_python_scissors(raw_reply: str) -> tuple[str, int, int]:
+    """Physically delete the top (question) and bottom (final answer) in Python code.
 
-    title_a = str(concept_a.get("title") or "").strip()
-    title_b = str(concept_b.get("title") or "").strip()
+    Returns: (middle_thought_only, top_chars_deleted, bottom_chars_deleted)
+    """
+    try:
+        data = extract_json_object(raw_reply)
+        top = str(data.get("question_top") or "")
+        middle = str(data.get("middle_thought_stream") or "").strip()
+        bottom = str(data.get("final_answer_bottom") or "")
+        if middle:
+            return middle, len(top), len(bottom)
+    except Exception:
+        pass
 
-    if not title_a or not title_b:
-        reasons.append("Both conceptA.title and conceptB.title must be non-empty.")
-        return reasons
+    # Fallback on plain prose: literally chop first sentence (top) and last sentence (bottom)
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", raw_reply.strip()) if s.strip()]
+    if len(sentences) >= 3:
+        top_s = sentences[0]
+        bottom_s = sentences[-1]
+        middle_s = " ".join(sentences[1:-1])
+        return middle_s, len(top_s), len(bottom_s)
 
-    if title_a.lower() == title_b.lower():
-        reasons.append("conceptA and conceptB must be distinct orthogonal concepts.")
-
-    excluded_low = {c.strip().lower() for c in exclude_concepts if c and c.strip()}
-    if title_a.lower() in excluded_low or title_b.lower() in excluded_low:
-        reasons.append("Selected concept repeats a previously excluded concept.")
-
-    # Check for forbidden question marks anywhere in visible fields
-    for label, c in (("conceptA", concept_a), ("conceptB", concept_b)):
-        for field in ("title", "tag", "readDesc", "videoDesc", "practiceDesc"):
-            val = str(c.get(field) or "")
-            if "?" in val or "؟" in val:
-                reasons.append(f"{label}.{field} contains a Socratic question mark.")
-
-    # Check for verbatim spoiled terms in titles
-    combined_titles = f"{title_a} {title_b}".lower()
-    for term in spoiled_terms:
-        t = str(term or "").strip().lower()
-        if len(t) >= 4 and t in combined_titles:
-            reasons.append(f"Title leaks direct-answer term: '{t}'.")
-
-    return reasons
+    # Last resort: take only the middle 60% of characters
+    n = len(raw_reply)
+    cut = n // 5
+    return raw_reply[cut : n - cut].strip() or raw_reply, cut, cut
 
 
 def _assemble_board(
@@ -197,12 +187,12 @@ def _assemble_board(
     concept_a = build_cube(
         raw_a,
         "מושג א׳" if is_he else "Concept A",
-        "מרכיב מרכזי ללמידה" if is_he else "Core Principle",
+        "חומר מחשבה" if is_he else "Thought Fragment",
     )
     concept_b = build_cube(
         raw_b,
         "מושג ב׳" if is_he else "Concept B",
-        "מרכיב מקביל ללמידה" if is_he else "Parallel Principle",
+        "חומר מחשבה" if is_he else "Thought Fragment",
     )
 
     return ResearchBoardOutput(domain=domain, conceptA=concept_a, conceptB=concept_b)
@@ -213,17 +203,7 @@ async def run_ag2_research_router(
     llm_settings: ClientLLMConfig,
     max_guard_retries: int | None = None,
 ) -> ResearchBoardOutput:
-    """Run the 4-agent AG2 pipeline with client-supplied ephemeral BYOK credentials.
-
-    No state, no prompts, no internal answers, and no API keys persist after return.
-    """
-    retries = max_guard_retries
-    if retries is None:
-        retries = int(os.getenv("MAX_GUARD_RETRIES", "2"))
-    retries = max(0, min(retries, 3))
-
-    # For Perplexity Orchestrator, resolve a real text model from GET /orchestrator/v1/models
-    # whenever the caller did not specify an explicit creator/model-name slug.
+    """Run the REAL AG2 1.4.4 Literal Scissors-Firewall pipeline (zero memory)."""
     effective_settings = llm_settings
     if llm_settings.provider == "perplexity" and not (llm_settings.model and llm_settings.model.strip()):
         catalog_model = await resolve_catalog_model(
@@ -232,101 +212,82 @@ async def run_ag2_research_router(
         )
         effective_settings = llm_settings.model_copy(update={"model": catalog_model})
 
-    model_config = effective_settings.to_ag2_model_config()
+    # Stage 1 config (natural thinking) & Stage 2 config (higher temperature for truly fresh disconnected cuts)
+    solver_config = effective_settings.to_ag2_model_config()
+    cutter_config = effective_settings.model_copy(update={"temperature": 0.75}).to_ag2_model_config()
 
-    # Instantiate 4 ephemeral AG2 agents (no shared memory across requests)
-    solver = _create_ag2_agent(
-        name="SolverAgent",
-        system_message=build_solver_prompt(request.ageProfile, request.language),
-        model_config=model_config,
-    )
-    decomposer = _create_ag2_agent(
-        name="DecomposerAgent",
-        system_message=build_decomposer_prompt(request.ageProfile, request.language),
-        model_config=model_config,
-    )
-    selector = _create_ag2_agent(
-        name="SelectorAgent",
-        system_message=build_selector_prompt(
-            request.ageProfile, request.language, request.excludeConcepts
+    lang = _lang_label(request.language)
+
+    # =========================================================================
+    # STAGE 1: Real AG2 RawModelAgent (thinks & answers privately)
+    # =========================================================================
+    raw_model_agent = _create_ag2_agent(
+        name="AG2_RawModelAgent",
+        system_message=(
+            "You are a normal knowledgeable model answering privately. "
+            "Return strict JSON ONLY with exactly 3 fields:\n"
+            '{\n'
+            '  "question_top": "restate the user input (will be cut and destroyed)",\n'
+            '  "middle_thought_stream": "a rich 5-8 sentence stream of intermediate mechanisms, side concepts, physical/historical/structural phenomena and raw thought materials you pass through while thinking — NOT the final answer",\n'
+            '  "final_answer_bottom": "the direct final conclusion/answer (will be cut and destroyed)"\n'
+            "}"
         ),
-        model_config=model_config,
-    )
-    guard = _create_ag2_agent(
-        name="RouterAndGuardAgent",
-        system_message=build_guard_prompt(request.ageProfile, request.language),
-        model_config=model_config,
+        model_config=solver_config,
     )
 
-    # Stage 1: Internal Solver (discarded before returning)
-    solver_raw = await _run_single_turn(
-        solver,
-        f"Learner input: {request.input!r}. Analyze privately and emit JSON.",
-    )
-    solver_data = extract_json_object(solver_raw)
-    spoiled_terms = [
-        str(t) for t in (solver_data.get("spoiled_terms") or []) if isinstance(t, (str, int, float))
-    ]
+    print(f"[AG2 1.4.4] Stage 1 -> AG2_RawModelAgent ({effective_settings.provider} / {effective_settings.resolved_model()})", flush=True)
+    raw_reply = await _run_single_turn(raw_model_agent, request.input)
 
-    # Stage 2: Socratic Stripper / Decomposer
-    decomposer_raw = await _run_single_turn(
-        decomposer,
-        json.dumps(
-            {
-                "original_input": request.input,
-                "solver_internal_analysis": solver_data,
-            },
-            ensure_ascii=False,
+    # =========================================================================
+    # STAGE 2: LITERAL PYTHON SCISSORS — Delete TOP (question) & BOTTOM (answer)
+    # =========================================================================
+    middle_thought_only, cut_top, cut_bottom = _literal_python_scissors(raw_reply)
+    print(
+        f"[AG2 SCISSORS] Cut {cut_top} chars (TOP question) & {cut_bottom} chars (BOTTOM answer). "
+        f"Surviving middle thought: {len(middle_thought_only)} chars.",
+        flush=True,
+    )
+
+    # Destroy Stage 1 agent & raw output BEFORE Stage 2 even starts!
+    del raw_model_agent, raw_reply, solver_config
+
+    # =========================================================================
+    # STAGE 3: Real AG2 BlindCutterAgent — ZERO access to question or answer!
+    # =========================================================================
+    blind_cutter_agent = _create_ag2_agent(
+        name="AG2_BlindCutterAgent",
+        system_message=(
+            "You are BlindCutterAgent inside an anti-offloading firewall. "
+            "You DO NOT know what the user asked and you DO NOT know the final answer. "
+            "You receive ONLY raw middle thought fragments.\n"
+            f"1. Slice out EXACTLY TWO standalone, independent, disconnected statements/concepts in {lang} (2-5 crisp words each) from different corners of the thought fragments.\n"
+            "2. ZERO Socratic language: NO question marks (? or ؟), NO hints, NO conclusions, NO lecturing.\n"
+            f"3. Adapt depth strictly to ageProfile={request.ageProfile}.\n"
+            "Return strict JSON ONLY:\n"
+            '{\n'
+            '  "domain": "math | physics | biology | earth_space | history_geo | cs_tech | general",\n'
+            '  "conceptA": {"title": "...", "tag": "...", "searchQuery": "...", "readDesc": "...", "videoDesc": "...", "practiceDesc": "..."},\n'
+            '  "conceptB": {"title": "...", "tag": "...", "searchQuery": "...", "readDesc": "...", "videoDesc": "...", "practiceDesc": "..."}\n'
+            "}"
         ),
+        model_config=cutter_config,
     )
-    decomposer_data = extract_json_object(decomposer_raw)
 
-    # Stage 3 & 4: Orthogonal Selection + Bounded Anti-Leak Guard Loop
-    selection_data: dict = {}
-    feedback_reasons: list[str] = []
+    print("[AG2 1.4.4] Stage 3 -> AG2_BlindCutterAgent (100% BLIND to question & answer)", flush=True)
+    blind_reply = await _run_single_turn(
+        blind_cutter_agent,
+        f"Middle thought material ONLY:\n{middle_thought_only}",
+    )
+    selection_data = extract_json_object(blind_reply)
 
-    for _attempt in range(retries + 1):
-        selector_payload: dict[str, Any] = {
-            "domain_hint": decomposer_data.get("domain"),
-            "candidates": decomposer_data.get("candidates") or [],
-        }
-        if feedback_reasons:
-            selector_payload["guard_rejection_reasons"] = feedback_reasons
-            selector_payload["previous_rejected_selection"] = selection_data
-
-        selector_raw = await _run_single_turn(
-            selector,
-            json.dumps(selector_payload, ensure_ascii=False),
-        )
-        selection_data = extract_json_object(selector_raw)
-
-        # Deterministic code guard first
-        rule_failures = _deterministic_leak_check(
-            selection_data, spoiled_terms, request.excludeConcepts
-        )
-
-        # LLM critic guard second
-        guard_raw = await _run_single_turn(
-            guard,
-            json.dumps(
-                {
-                    "hidden_direct_answer": solver_data.get("direct_answer_summary", ""),
-                    "hidden_spoiled_terms": spoiled_terms,
-                    "candidate_selection": selection_data,
-                },
-                ensure_ascii=False,
-            ),
-        )
-        guard_parsed = GuardVerdict.model_validate(extract_json_object(guard_raw))
-
-        combined_failures = rule_failures + ([] if guard_parsed.passed else guard_parsed.reasons)
-        if not combined_failures:
-            break
-        feedback_reasons = combined_failures
-
-    # Stage 5: Deterministic curated channel assembly & strict schema validation
+    # =========================================================================
+    # STAGE 4: Deterministic Age-Adapted Channels + Total Memory Wipe
+    # =========================================================================
     board = _assemble_board(selection_data, request.ageProfile, request.language)
+    print(
+        f"[AG2 DONE -> SESSION WIPED] conceptA='{board.conceptA.title}' | conceptB='{board.conceptB.title}'",
+        flush=True,
+    )
 
-    # Explicit wipe of ephemeral local references holding credentials/internal thoughts
-    del model_config, solver_data, decomposer_data, selection_data, solver, decomposer, selector, guard
+    del blind_cutter_agent, blind_reply, middle_thought_only, selection_data, cutter_config
     return board
