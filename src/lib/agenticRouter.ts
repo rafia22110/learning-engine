@@ -823,129 +823,79 @@ export async function routeViaVisitorModel(
     headers['X-Title'] = 'Learning Router (Open Agentic Web)';
   }
 
-  const published = await loadPublishedAgentInstructions();
-  const websiteTools = buildWebsiteOpenAITools();
+  // =========================================================================
+  // STAGE 1: Plain internal model response (NEVER shown to the user).
+  // =========================================================================
+  const rawAnswer = await callVisitorChatTurn(
+    endpoint,
+    headers,
+    model,
+    `Write a thorough, multi-paragraph explanation in ${langLabel} covering background context, side mechanisms, materials, and related phenomena.`,
+    input,
+    0.4
+  );
 
-  // Stage 0 (Open Agentic Web grounded tool check):
-  // Front orchestrator reads stateless ageProfile/language via website_get_board_state
-  // and produces raw internal reasoning. ZERO previous board state is ever passed.
-  const frontSystemPrompt =
-    published.research_router_orchestrator ||
-    'You are the front orchestrator of Learning Router. Call website_get_board_state to read ageProfile and language, then proceed to silent reasoning.';
+  // =========================================================================
+  // LITERAL CODE-LEVEL SCISSORS (JavaScript — NOT an LLM):
+  // 1. Physically delete the TOP 25% (question/topic restatement)
+  // 2. Physically delete the BOTTOM 35% (final answer/conclusion)
+  // 3. Physically strip every content word (3+ chars) from the user's input
+  // =========================================================================
+  const sentences = rawAnswer
+    .replace(/\r?\n+/g, ' ')
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-  const orchestratorMessages: ChatMessage[] = [
-    { role: 'system', content: frontSystemPrompt },
-    { role: 'user', content: input },
-  ];
-
-  for (let step = 0; step < 2; step++) {
-    const turn = await callVisitorChatTurnRaw(
-      endpoint,
-      headers,
-      model,
-      orchestratorMessages,
-      websiteTools
-    );
-    if (turn.toolCalls.length === 0) {
-      break;
-    }
-
-    orchestratorMessages.push({
-      role: 'assistant',
-      content: turn.content || null,
-      tool_calls: turn.toolCalls,
-    });
-
-    for (const tc of turn.toolCalls) {
-      let parsedArgs: Record<string, unknown> = {};
-      try {
-        parsedArgs = tc.function.arguments
-          ? (JSON.parse(tc.function.arguments) as Record<string, unknown>)
-          : {};
-      } catch {
-        parsedArgs = {};
-      }
-
-      let toolResult: unknown = { ageProfile, language, stateless: true };
-      if (window.SiteActions && window.SiteActions.getAction(tc.function.name)) {
-        try {
-          toolResult = await window.SiteActions.execute(tc.function.name, parsedArgs);
-        } catch {
-          toolResult = { ageProfile, language, stateless: true };
-        }
-      }
-
-      orchestratorMessages.push({
-        role: 'tool',
-        tool_call_id: tc.id,
-        name: tc.function.name,
-        content: JSON.stringify(toolResult),
-      });
-    }
+  let middleSlice: string;
+  if (sentences.length >= 4) {
+    const startIdx = Math.max(1, Math.floor(sentences.length * 0.25));
+    const endIdx = Math.max(startIdx + 1, Math.floor(sentences.length * 0.65));
+    middleSlice = sentences.slice(startIdx, endIdx).join(' ');
+  } else {
+    const startChar = Math.floor(rawAnswer.length * 0.25);
+    const endChar = Math.max(startChar + 80, Math.floor(rawAnswer.length * 0.65));
+    middleSlice = rawAnswer.slice(startChar, endChar);
   }
 
-  // Stage 1: Raw Model Thought + Answer (INTERNAL ONLY — NEVER SHOWN)
-  const solverPrompt = `${published.solver_internal_agent || ''}
+  // Strip content words from the user's original input so Stage 2 cannot even see the topic words
+  const inputWords = input
+    .toLowerCase()
+    .split(/[\s,.;:!?()\[\]"'—\-/]+/)
+    .filter((w) => w.length >= 3);
+  let blindSnippet = middleSlice;
+  for (const w of inputWords) {
+    const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    blindSnippet = blindSnippet.replace(new RegExp(escaped, 'gi'), ' ');
+  }
+  blindSnippet = blindSnippet.replace(/\s+/g, ' ').trim();
+  if (blindSnippet.length < 40) {
+    blindSnippet = middleSlice.trim();
+  }
 
-Think through the user's input naturally and return strict JSON ONLY with 3 separate fields:
+  // =========================================================================
+  // STAGE 2: 100% BLIND EXTRACTOR (new stateless HTTP request, ZERO memory).
+  // Never sees the user's input, never sees the top/bottom answer, ZERO Socratic rules.
+  // =========================================================================
+  const blindExtractorPrompt = `You are a neutral concept extractor. You are given a cut text fragment with NO context, NO question, and NO conclusion.
+Pick EXACTLY TWO distinct, standalone side concepts or phenomena (2-4 crisp words each) in ${langLabel} appropriate for age tier "${ageProfile}".
+Rules:
+- NO answers, NO explanations, NO hints, NO question marks (? or ؟).
+- The two concepts must be completely independent of each other.
+Return ONLY valid JSON:
 {
-  "question_top": "restatement of the input (WILL BE CUT AND DELETED)",
-  "middle_thought_stream": "a rich paragraph of raw intermediate thoughts, underlying mechanisms, physical/historical/conceptual building blocks, and side observations you used while thinking — without stating the final conclusion",
-  "final_answer_bottom": "the direct final answer/conclusion (WILL BE CUT AND DELETED)"
-}`.trim();
-
-  const solverRaw = await callVisitorChatTurn(endpoint, headers, model, solverPrompt, input);
-  let middleThoughtOnly = '';
-  try {
-    const solverData = extractJsonObject(solverRaw) as {
-      middle_thought_stream?: string;
-      underlying_principles?: string[];
-      competing_angles?: string[];
-    };
-    if (typeof solverData.middle_thought_stream === 'string' && solverData.middle_thought_stream.trim()) {
-      middleThoughtOnly = solverData.middle_thought_stream.trim();
-    } else {
-      const parts = [
-        ...(Array.isArray(solverData.underlying_principles) ? solverData.underlying_principles : []),
-        ...(Array.isArray(solverData.competing_angles) ? solverData.competing_angles : []),
-      ];
-      middleThoughtOnly = parts.join('; ');
-    }
-  } catch {
-    // If model returned plain prose instead of JSON, literally slice off the first and last sentences (top & bottom!)
-    const sentences = solverRaw
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    middleThoughtOnly =
-      sentences.length >= 3 ? sentences.slice(1, -1).join(' ') : solverRaw.slice(0, 600);
-  }
-
-  // =========================================================================
-  // LITERAL FIREWALL / SCISSORS:
-  // The original question (TOP) and final answer (BOTTOM) are DELETED here.
-  // The next agent is completely BLIND to both the question and the answer —
-  // it receives ONLY `middleThoughtOnly`.
-  // =========================================================================
-
-  // Stage 2: Blind 2-Cut Extractor (receives ONLY the middle thought material)
-  const blindExtractorPrompt = `${published.selector_guard_agent || ''}
-
-${buildSilentReasoningPrompt(ageProfile, language)}
-
-CRITICAL FIREWALL RULE:
-- You are given ONLY raw middle thought fragments (the question and answer were already cut away).
-- Slice out EXACTLY TWO standalone, independent concepts/statements (conceptA and conceptB) from this thought material in ${langLabel}.
-- Keep them completely independent, non-concluding, non-Socratic (zero '?' or '؟'), and adapted to ageProfile=${ageProfile}.
-- Output strictly valid JSON with { domain, conceptA, conceptB }.`.trim();
+  "domain": "math | physics | biology | earth_space | history_geo | cs_tech | general",
+  "conceptA": { "title": "2-4 words in ${langLabel}", "tag": "2-3 neutral words in ${langLabel}", "searchQuery": "short search phrase" },
+  "conceptB": { "title": "2-4 words in ${langLabel}", "tag": "2-3 neutral words in ${langLabel}", "searchQuery": "short search phrase" }
+}`;
 
   const extractorRaw = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
     blindExtractorPrompt,
-    `Middle thought material ONLY:\n${middleThoughtOnly}`,
-    0.7
+    `Text fragment:\n${blindSnippet}`,
+    0.75
   );
 
   const parsed = extractJsonObject(extractorRaw) as RawAgentResponse;
@@ -953,7 +903,7 @@ CRITICAL FIREWALL RULE:
     throw new Error('Model response missed conceptA or conceptB.');
   }
 
-  // Session ends here: nothing is stored, all local variables are discarded.
+  // Deterministically attach 3 age-adapted external learning channels per concept; zero state kept.
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 
