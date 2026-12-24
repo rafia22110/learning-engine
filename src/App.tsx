@@ -455,12 +455,12 @@ export default function App() {
       {/* Top Glassmorphic Header Bar */}
       <header className="w-full px-4 sm:px-8 pt-4 pb-2 z-30">
         <div className="max-w-7xl mx-auto liquid-glass rounded-2xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-          {/* Brand & Custom Learning Router Prism Logo */}
+          {/* Brand & Custom RAFAEL/A Learning Router Logo */}
           <div className="flex items-center gap-3">
             <img
-              src="/logo.svg"
-              alt="Learning Router Logo"
-              className="w-10 h-10 rounded-xl shadow-md shadow-sky-500/20 shrink-0"
+              src="/logo.png"
+              alt="RAFAEL/A Learning Router Logo"
+              className="w-11 h-11 rounded-xl border border-sky-400/35 shadow-md shadow-sky-500/20 object-cover shrink-0"
             />
             <div className="flex items-center gap-2">
               <span className="font-bold text-sm sm:text-base tracking-wide text-slate-100 whitespace-nowrap">
