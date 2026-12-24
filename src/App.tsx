@@ -1,24 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MessageProcessor } from '@a2ui/web_core';
+import { A2uiSurface } from '@a2ui/react';
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpLeft,
-  ArrowUpRight,
-  BookOpen,
   BrainCircuit,
   Check,
   ChevronDown,
-  FlaskConical,
-  Gamepad2,
   Globe,
-  GraduationCap,
   KeyRound,
   Loader2,
   Mic,
   MicOff,
-  PlayCircle,
   Search,
 } from 'lucide-react';
+import {
+  A2uiBoardBridgeContext,
+  buildLearningSurfaceMessages,
+  learningRouterA2uiCatalog,
+} from './lib/a2uiCatalog';
 import type {
   ActiveBoardState,
   AgeProfile,
@@ -61,14 +61,6 @@ function makeInitialBoard(ageProfile: AgeProfile, uiLocale: UiLocale): ActiveBoa
   };
 }
 
-function getChannelIcon(type: ResearchChannel['type'], ageProfile: AgeProfile) {
-  if (type === 'read') return BookOpen;
-  if (type === 'video') return PlayCircle;
-  if (ageProfile === 'elementary') return Gamepad2;
-  if (ageProfile === 'adult') return GraduationCap;
-  return FlaskConical;
-}
-
 export default function App() {
   const [langPref, setLangPref] = useState<LanguagePreference>(() => loadLanguagePreference());
   const [ageProfile, setAgeProfile] = useState<AgeProfile>('teen');
@@ -87,6 +79,30 @@ export default function App() {
   const [customLangInput, setCustomLangInput] = useState('');
   const [modelSettings, setModelSettings] = useState<ModelSettings>(() => loadModelSettings());
   const [activePreview, setActivePreview] = useState<ActiveRoutePreview | null>(null);
+
+  // Real Google A2UI v1.0 MessageProcessor with strict 3-component Catalog (zero chat/answer/tag)
+  const [a2uiProcessor] = useState(() => new MessageProcessor([learningRouterA2uiCatalog]));
+  const [a2uiSurfaces, setA2uiSurfaces] = useState(() =>
+    Array.from(a2uiProcessor.model.surfacesMap.values())
+  );
+  const hasMountedSurfaceRef = useRef(false);
+
+  useEffect(() => {
+    const sync = () => setA2uiSurfaces(Array.from(a2uiProcessor.model.surfacesMap.values()));
+    const createdSub = a2uiProcessor.onSurfaceCreated(sync);
+    const deletedSub = a2uiProcessor.onSurfaceDeleted(sync);
+    return () => {
+      createdSub.unsubscribe();
+      deletedSub.unsubscribe();
+    };
+  }, [a2uiProcessor]);
+
+  useEffect(() => {
+    const msgs = buildLearningSurfaceMessages(board, hasMountedSurfaceRef.current);
+    hasMountedSurfaceRef.current = true;
+    a2uiProcessor.processMessages(msgs as never[]);
+    setA2uiSurfaces(Array.from(a2uiProcessor.model.surfacesMap.values()));
+  }, [a2uiProcessor, board]);
 
   const ageRef = useRef(ageProfile);
   const boardRef = useRef(board);
@@ -396,45 +412,27 @@ export default function App() {
 
   const hasCustomAgent = isCustomAgentConfigured(modelSettings);
 
-  const renderChannelCard = (
-    channel: ResearchChannel,
-    conceptTitle: string,
-    side: 'A' | 'B',
-    index: number
-  ) => {
-    const Icon = getChannelIcon(channel.type, ageProfile);
-    const isSky = side === 'A';
-    const borderHover = isSky ? 'hover:border-sky-400/40' : 'hover:border-indigo-400/40';
-    const iconBg = isSky
-      ? 'bg-sky-500/15 text-sky-400 border-sky-500/25'
-      : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/25';
-
-    return (
-      <button
-        key={`${board.sessionId}-${side}-${channel.type}-${index}`}
-        type="button"
-        onClick={() => setActivePreview({ channel, conceptTitle, side })}
-        className={`w-full liquid-glass-card rounded-2xl p-4 flex items-center gap-3.5 text-start cursor-pointer ${borderHover} group`}
-      >
-        <div
-          className={`w-11 h-11 rounded-xl ${iconBg} border flex items-center justify-center shrink-0 transition-transform group-hover:scale-105`}
-        >
-          <Icon className="w-5 h-5" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-slate-100 truncate">{channel.title}</h3>
-            {isRtl ? (
-              <ArrowUpLeft className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-200 transition-colors shrink-0" />
-            ) : (
-              <ArrowUpRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-200 transition-colors shrink-0" />
-            )}
-          </div>
-          <p className="text-xs text-slate-400 truncate mt-0.5">{channel.desc}</p>
-        </div>
-      </button>
-    );
-  };
+  const a2uiBridge = useMemo(
+    () => ({
+      ageProfile,
+      isRtl,
+      isRouting,
+      selectedSide,
+      labels: {
+        channelsConceptA: copy.channelsConceptA,
+        channelsConceptB: copy.channelsConceptB,
+        conceptALabel: copy.conceptALabel,
+        conceptBLabel: copy.conceptBLabel,
+        selectConceptATitle: copy.selectConceptATitle,
+        selectConceptBTitle: copy.selectConceptBTitle,
+      },
+      onSelectConcept: (side: 'A' | 'B') => {
+        void handleSelectConcept(side);
+      },
+      onOpenChannel: (preview: ActiveRoutePreview) => setActivePreview(preview),
+    }),
+    [ageProfile, isRtl, isRouting, selectedSide, copy, handleSelectConcept]
+  );
 
   return (
     <div className="min-h-screen flex flex-col justify-between relative overflow-hidden">
@@ -675,8 +673,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Visual Grid: 3 Columns (Cards A | 2 Center Cubes A & B | Cards B) */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 flex items-center relative">
+      {/* Main Visual Grid rendered by Official Google A2UI v1.0 Surface (<A2uiSurface />) */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-6 flex items-center relative z-10">
         {isRouting && (
           <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
             <div className="liquid-glass rounded-2xl px-5 py-3 border border-sky-400/40 shadow-2xl flex items-center gap-3">
@@ -687,126 +685,17 @@ export default function App() {
             </div>
           </div>
         )}
-        <div
-          className={`w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-center fade-switch ${
-            isRouting ? 'routing-pulse' : isSwitching ? 'switching' : ''
-          }`}
-        >
-          {/* Concept A Channels Column */}
-          <section className="lg:col-span-3 flex flex-col gap-3.5 order-2 lg:order-1">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-semibold text-sky-400 tracking-wide">
-                {copy.channelsConceptA}
-              </span>
-            </div>
-            <div className="flex flex-col gap-3">
-              {board.conceptA.channels
-                .slice(0, 3)
-                .map((ch, idx) => renderChannelCard(ch, board.conceptA.title, 'A', idx))}
-            </div>
-          </section>
-
-          {/* Center Area: Exactly 2 Symmetric Central Concept Cubes (A & B) */}
-          <section className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 order-1 lg:order-2 my-2 lg:my-0">
-            {/* Concept Cube A */}
-            <div className="flex flex-col items-center gap-4">
-              <div
-                className={`w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-sky-400/50 relative overflow-hidden group transition-all ${
-                  selectedSide === 'A'
-                    ? 'ring-2 ring-emerald-400/75 shadow-lg shadow-emerald-900/30'
-                    : ''
-                }`}
-              >
-                <div className="absolute -top-12 -right-12 w-32 h-32 bg-sky-500/10 rounded-full blur-2xl group-hover:bg-sky-500/20 transition-colors pointer-events-none" />
-
-                <span className="text-xs tracking-wide text-sky-400/90 font-semibold mb-4">
-                  {copy.conceptALabel}
-                </span>
-
-                <div className="w-20 h-20 hex-badge bg-gradient-to-br from-sky-500/20 to-indigo-500/20 border border-sky-400/40 flex items-center justify-center mb-4 shadow-lg shadow-sky-900/30">
-                  <span className="text-xl font-extrabold text-sky-200 tracking-wider">DC-A</span>
-                </div>
-
-                <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug text-balance">
-                  {board.conceptA.title}
-                </h2>
-                <p className="text-xs text-slate-400 mt-2">{board.conceptA.tag}</p>
-              </div>
-
-              <button
-                type="button"
-                disabled={isRouting}
-                aria-pressed={selectedSide === 'A'}
-                onClick={() => handleSelectConcept('A')}
-                title={copy.selectConceptATitle}
-                aria-label={`${copy.conceptALabel}: ${board.conceptA.title}`}
-                className={`w-12 h-12 rounded-full disabled:opacity-50 border flex items-center justify-center transition-all duration-200 shadow-lg cursor-pointer ${
-                  selectedSide === 'A'
-                    ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-105 shadow-emerald-500/40'
-                    : 'bg-emerald-500/15 hover:bg-emerald-500 border-emerald-500/40 text-emerald-400 hover:text-slate-950 shadow-emerald-900/20 hover:scale-105'
-                }`}
-              >
-                <Check className="w-6 h-6 stroke-[2.5]" />
-              </button>
-            </div>
-
-            {/* Concept Cube B */}
-            <div className="flex flex-col items-center gap-4">
-              <div
-                className={`w-full liquid-glass rounded-3xl p-6 sm:p-7 flex flex-col items-center justify-center text-center min-h-[230px] sm:min-h-[260px] border-t-2 border-t-indigo-400/50 relative overflow-hidden group transition-all ${
-                  selectedSide === 'B'
-                    ? 'ring-2 ring-emerald-400/75 shadow-lg shadow-emerald-900/30'
-                    : ''
-                }`}
-              >
-                <div className="absolute -top-12 -left-12 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl group-hover:bg-indigo-500/20 transition-colors pointer-events-none" />
-
-                <span className="text-xs tracking-wide text-indigo-400/90 font-semibold mb-4">
-                  {copy.conceptBLabel}
-                </span>
-
-                <div className="w-20 h-20 hex-badge bg-gradient-to-br from-indigo-500/20 to-purple-500/20 border border-indigo-400/40 flex items-center justify-center mb-4 shadow-lg shadow-indigo-900/30">
-                  <span className="text-xl font-extrabold text-indigo-200 tracking-wider">DC-B</span>
-                </div>
-
-                <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug text-balance">
-                  {board.conceptB.title}
-                </h2>
-                <p className="text-xs text-slate-400 mt-2">{board.conceptB.tag}</p>
-              </div>
-
-              <button
-                type="button"
-                disabled={isRouting}
-                aria-pressed={selectedSide === 'B'}
-                onClick={() => handleSelectConcept('B')}
-                title={copy.selectConceptBTitle}
-                aria-label={`${copy.conceptBLabel}: ${board.conceptB.title}`}
-                className={`w-12 h-12 rounded-full disabled:opacity-50 border flex items-center justify-center transition-all duration-200 shadow-lg cursor-pointer ${
-                  selectedSide === 'B'
-                    ? 'bg-emerald-500 border-emerald-300 text-slate-950 scale-105 shadow-emerald-500/40'
-                    : 'bg-emerald-500/15 hover:bg-emerald-500 border-emerald-500/40 text-emerald-400 hover:text-slate-950 shadow-emerald-900/20 hover:scale-105'
-                }`}
-              >
-                <Check className="w-6 h-6 stroke-[2.5]" />
-              </button>
-            </div>
-          </section>
-
-          {/* Concept B Channels Column */}
-          <section className="lg:col-span-3 flex flex-col gap-3.5 order-3">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-semibold text-indigo-400 tracking-wide">
-                {copy.channelsConceptB}
-              </span>
-            </div>
-            <div className="flex flex-col gap-3">
-              {board.conceptB.channels
-                .slice(0, 3)
-                .map((ch, idx) => renderChannelCard(ch, board.conceptB.title, 'B', idx))}
-            </div>
-          </section>
-        </div>
+        <A2uiBoardBridgeContext.Provider value={a2uiBridge}>
+          <div
+            className={`w-full fade-switch ${
+              isRouting ? 'routing-pulse' : isSwitching ? 'switching' : ''
+            }`}
+          >
+            {a2uiSurfaces.map((surface) => (
+              <A2uiSurface key={`${surface.id}-${board.sessionId}`} surface={surface} />
+            ))}
+          </div>
+        </A2uiBoardBridgeContext.Provider>
       </main>
 
       {/* Bottom Control Dock */}
