@@ -626,7 +626,7 @@ async function callVisitorChatTurnRaw(
     messages,
   };
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const response = await fetch(endpoint, {
       method: 'POST',
       cache: 'no-store',
@@ -634,9 +634,12 @@ async function callVisitorChatTurnRaw(
       body: JSON.stringify(body),
     });
 
-    if (response.status === 429 && attempt === 0) {
+    if ([429, 500, 502, 503, 504].includes(response.status) && attempt < 2) {
       const retryHeader = response.headers.get('retry-after');
-      const waitSec = retryHeader && !Number.isNaN(Number(retryHeader)) ? Math.min(Number(retryHeader), 8) : 2;
+      const waitSec =
+        retryHeader && !Number.isNaN(Number(retryHeader))
+          ? Math.min(Number(retryHeader), 8)
+          : 1.5 * (attempt + 1);
       await new Promise((r) => window.setTimeout(r, waitSec * 1000));
       continue;
     }
@@ -810,10 +813,8 @@ Return ONLY valid JSON:
     return extractJsonObject(raw) as RawAgentConcept & { domain?: AcademicDomain };
   };
 
-  const [subA, subB] = await Promise.all([
-    runIsolatedSubAgent(sentenceA),
-    runIsolatedSubAgent(sentenceB),
-  ]);
+  const subA = await runIsolatedSubAgent(sentenceA);
+  const subB = await runIsolatedSubAgent(sentenceB);
 
   const parsed: RawAgentResponse = {
     domain: subA.domain || subB.domain,
