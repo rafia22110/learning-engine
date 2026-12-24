@@ -608,101 +608,6 @@ export async function routeViaMcpServer(
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | null;
-  tool_calls?: Array<{
-    id: string;
-    type: 'function';
-    function: { name: string; arguments: string };
-  }>;
-  tool_call_id?: string;
-  name?: string;
-}
-
-interface PublishedNetworkAgent {
-  name: string;
-  instructions?: string;
-}
-
-let cachedPublishedAgents: Record<string, string> | null = null;
-
-async function loadPublishedAgentInstructions(): Promise<Record<string, string>> {
-  if (cachedPublishedAgents) return cachedPublishedAgents;
-  try {
-    const res = await fetch('/research_router_multiagent.network.json');
-    if (res.ok) {
-      const json = (await res.json()) as { tools?: PublishedNetworkAgent[] };
-      const map: Record<string, string> = {};
-      for (const t of json.tools || []) {
-        if (t?.name && typeof t.instructions === 'string' && t.instructions.trim()) {
-          map[t.name] = t.instructions;
-        }
-      }
-      if (Object.keys(map).length > 0) {
-        cachedPublishedAgents = map;
-        return map;
-      }
-    }
-  } catch {
-    // Fall back to embedded instructions below
-  }
-  return {};
-}
-
-function buildWebsiteOpenAITools(): Array<{
-  type: 'function';
-  function: { name: string; description: string; parameters: Record<string, unknown> };
-}> {
-  const siteActions = typeof window !== 'undefined' ? window.SiteActions : undefined;
-  const exposed = ['website_get_board_state', 'website_render_research_board', 'website_set_age_profile'];
-  if (siteActions) {
-    const listed = siteActions.listActions().filter((a) => exposed.includes(a.name));
-    if (listed.length > 0) {
-      return listed.map((a) => ({
-        type: 'function',
-        function: {
-          name: a.name,
-          description: a.description,
-          parameters: a.inputSchema,
-        },
-      }));
-    }
-  }
-  return [
-    {
-      type: 'function',
-      function: {
-        name: 'website_get_board_state',
-        description: 'Read the current Research Router board state (age profile, inquiry mode, and 2 concept cubes).',
-        parameters: { type: 'object', properties: {}, additionalProperties: false },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'website_render_research_board',
-        description: 'Render 2 symmetric central concepts (A and B) and 3 external learning channels per concept.',
-        parameters: {
-          type: 'object',
-          required: ['conceptA', 'conceptB'],
-          properties: {
-            conceptA: { type: 'object' },
-            conceptB: { type: 'object' },
-          },
-        },
-      },
-    },
-    {
-      type: 'function',
-      function: {
-        name: 'website_set_age_profile',
-        description: 'Switch learner age profile (elementary, teen, or adult).',
-        parameters: {
-          type: 'object',
-          required: ['ageProfile'],
-          properties: { ageProfile: { type: 'string', enum: ['elementary', 'teen', 'adult'] } },
-        },
-      },
-    },
-  ];
 }
 
 async function callVisitorChatTurnRaw(
@@ -710,11 +615,9 @@ async function callVisitorChatTurnRaw(
   headers: Record<string, string>,
   model: string,
   messages: ChatMessage[],
-  tools?: ReturnType<typeof buildWebsiteOpenAITools>,
   temperature = 0.25
 ): Promise<{
   content: string;
-  toolCalls: NonNullable<ChatMessage['tool_calls']>;
 }> {
   const body: Record<string, unknown> = {
     model,
@@ -722,14 +625,11 @@ async function callVisitorChatTurnRaw(
     max_tokens: 4096,
     messages,
   };
-  if (tools && tools.length > 0) {
-    body.tools = tools;
-    body.tool_choice = 'auto';
-  }
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await fetch(endpoint, {
       method: 'POST',
+      cache: 'no-store',
       headers,
       body: JSON.stringify(body),
     });
@@ -758,17 +658,15 @@ async function callVisitorChatTurnRaw(
       choices?: Array<{
         message?: {
           content?: string | null;
-          tool_calls?: NonNullable<ChatMessage['tool_calls']>;
         };
       }>;
     };
     const msg = data?.choices?.[0]?.message;
     const content = typeof msg?.content === 'string' ? msg.content : '';
-    const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
-    if (!content && toolCalls.length === 0) {
+    if (!content) {
       throw new Error('Empty response from model provider.');
     }
-    return { content, toolCalls };
+    return { content };
   }
   throw new Error('Rate limit persisted (HTTP 429). Please try again in a few seconds.');
 }
@@ -789,7 +687,6 @@ async function callVisitorChatTurn(
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userContent },
     ],
-    undefined,
     temperature
   );
   return res.content;
@@ -824,62 +721,76 @@ export async function routeViaVisitorModel(
   }
 
   // =========================================================================
-  // STAGE 1: Plain internal model response (NEVER shown to the user).
+  // STAGE 1: Plain internal model response (NEVER shown, ZERO memory, high entropy).
   // =========================================================================
+  const nonce = Math.random().toString(36).slice(2, 8);
   const rawAnswer = await callVisitorChatTurn(
     endpoint,
     headers,
     model,
-    `Write a thorough, multi-paragraph explanation in ${langLabel} covering background context, side mechanisms, materials, and related phenomena.`,
+    `[Session ${nonce}] Write a thorough, multi-paragraph explanation in ${langLabel} covering background context, side mechanisms, materials, historical analogies, and related phenomena.`,
     input,
-    0.4
+    0.85
   );
 
   // =========================================================================
   // LITERAL CODE-LEVEL SCISSORS (JavaScript — NOT an LLM):
   // 1. Physically delete the TOP 25% (question/topic restatement)
   // 2. Physically delete the BOTTOM 35% (final answer/conclusion)
-  // 3. Physically strip every content word (3+ chars) from the user's input
+  // 3. Pick ONLY 2 random isolated middle sentences (so the main answer cannot survive)
+  // 4. Physically strip every content word (3+ chars, including Hebrew prefixes) from input
   // =========================================================================
   const sentences = rawAnswer
     .replace(/\r?\n+/g, ' ')
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((s) => s.length >= 20);
 
   let middleSlice: string;
-  if (sentences.length >= 4) {
+  if (sentences.length >= 5) {
     const startIdx = Math.max(1, Math.floor(sentences.length * 0.25));
-    const endIdx = Math.max(startIdx + 1, Math.floor(sentences.length * 0.65));
-    middleSlice = sentences.slice(startIdx, endIdx).join(' ');
+    const endIdx = Math.max(startIdx + 2, Math.floor(sentences.length * 0.65));
+    const pool = sentences.slice(startIdx, endIdx);
+    const idx1 = Math.floor(Math.random() * pool.length);
+    const idx2 = pool.length > 1 ? (idx1 + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length : idx1;
+    middleSlice = idx1 === idx2 ? pool[idx1] : `${pool[idx1]} ${pool[idx2]}`;
   } else {
     const startChar = Math.floor(rawAnswer.length * 0.25);
     const endChar = Math.max(startChar + 80, Math.floor(rawAnswer.length * 0.65));
     middleSlice = rawAnswer.slice(startChar, endChar);
   }
 
-  // Strip content words from the user's original input so Stage 2 cannot even see the topic words
-  const inputWords = input
+  // Strip content words from the user's input (including Hebrew single-letter prefixes ה/ב/ל/מ/ו/ש/כ)
+  const rawWords = input
     .toLowerCase()
     .split(/[\s,.;:!?()\[\]"'—\-/]+/)
     .filter((w) => w.length >= 3);
+  const expandedRoots = new Set<string>();
+  for (const w of rawWords) {
+    expandedRoots.add(w);
+    if (/^[הבלמושכ]/.test(w) && w.length >= 4) {
+      expandedRoots.add(w.slice(1));
+    }
+  }
   let blindSnippet = middleSlice;
-  for (const w of inputWords) {
+  for (const w of expandedRoots) {
     const escaped = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     blindSnippet = blindSnippet.replace(new RegExp(escaped, 'gi'), ' ');
   }
   blindSnippet = blindSnippet.replace(/\s+/g, ' ').trim();
-  if (blindSnippet.length < 40) {
+  if (blindSnippet.length < 30) {
     blindSnippet = middleSlice.trim();
   }
 
   // =========================================================================
-  // STAGE 2: 100% BLIND EXTRACTOR (new stateless HTTP request, ZERO memory).
-  // Never sees the user's input, never sees the top/bottom answer, ZERO Socratic rules.
+  // STAGE 2: 100% BLIND EXTRACTOR (brand-new stateless HTTP request, ZERO memory).
+  // Never sees the user's input, never sees the answer, ZERO Socratic rules.
   // =========================================================================
-  const blindExtractorPrompt = `You are a neutral concept extractor. You are given a cut text fragment with NO context, NO question, and NO conclusion.
-Pick EXACTLY TWO distinct, standalone side concepts or phenomena (2-4 crisp words each) in ${langLabel} appropriate for age tier "${ageProfile}".
+  const blindNonce = Math.random().toString(36).slice(2, 8);
+  const blindExtractorPrompt = `[Stateless ${blindNonce}] You are given two isolated, cut text sentences with NO context, NO question, and NO conclusion.
+Pick EXACTLY TWO peripheral, standalone side concepts or phenomena (2-4 crisp words each) in ${langLabel} appropriate for age tier "${ageProfile}".
 Rules:
+- NEVER try to guess the original question or answer.
 - NO answers, NO explanations, NO hints, NO question marks (? or ؟).
 - The two concepts must be completely independent of each other.
 Return ONLY valid JSON:
@@ -894,8 +805,8 @@ Return ONLY valid JSON:
     headers,
     model,
     blindExtractorPrompt,
-    `Text fragment:\n${blindSnippet}`,
-    0.75
+    `Isolated sentences:\n${blindSnippet}`,
+    0.9
   );
 
   const parsed = extractJsonObject(extractorRaw) as RawAgentResponse;
