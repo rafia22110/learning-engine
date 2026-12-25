@@ -14,7 +14,6 @@ import {
   buildCuratedReadChannel,
   buildCuratedVideoChannel,
   detectAcademicDomain,
-  enforceAgeSafeUrl,
 } from './curatedSources';
 import { buildStarterBoardPayload } from './scenarios';
 
@@ -313,7 +312,18 @@ function extractJsonObject(rawText: string): unknown {
 }
 
 function stripSocraticPunctuation(text: string): string {
-  return text.replace(/[?؟]+/g, '').trim();
+  return text
+    .replace(/[?؟]+/g, '')
+    .replace(/^(?:why|how|what if|can you|do you know|למה|מדוע|איך|כיצד|האם)\s+/i, '')
+    .trim();
+}
+
+function normalizeForDuplicateCheck(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const VALID_DOMAINS: AcademicDomain[] = [
@@ -372,7 +382,8 @@ export function sanitizeBoardPayload(
       {
         type: 'read',
         title: stripSocraticPunctuation(String(readRaw?.title || readFallback.title)).slice(0, 72),
-        url: enforceAgeSafeUrl(readRaw?.url, 'read', searchSeed, ageProfile, detectedDomain, language),
+        // Deterministic Harness Lock: always use curated, 404-proof search URLs
+        url: readFallback.url,
         desc: stripSocraticPunctuation(String(readRaw?.desc || readFallback.desc)).slice(0, 110),
       },
       {
@@ -381,14 +392,7 @@ export function sanitizeBoardPayload(
           0,
           72
         ),
-        url: enforceAgeSafeUrl(
-          videoRaw?.url,
-          'video',
-          searchSeed,
-          ageProfile,
-          detectedDomain,
-          language
-        ),
+        url: videoFallback.url,
         desc: stripSocraticPunctuation(String(videoRaw?.desc || videoFallback.desc)).slice(0, 110),
       },
       {
@@ -397,14 +401,7 @@ export function sanitizeBoardPayload(
           0,
           72
         ),
-        url: enforceAgeSafeUrl(
-          practiceRaw?.url,
-          'practice',
-          searchSeed,
-          ageProfile,
-          detectedDomain,
-          language
-        ),
+        url: practiceFallback.url,
         desc: stripSocraticPunctuation(String(practiceRaw?.desc || practiceFallback.desc)).slice(
           0,
           110
@@ -415,18 +412,37 @@ export function sanitizeBoardPayload(
     return { title, tag, channels };
   };
 
-  return {
-    conceptA: normalizeConcept(
-      rawAgent.conceptA,
-      isHe ? 'מושג א׳' : 'Concept A',
-      isHe ? 'מרכיב מרכזי ללמידה' : 'Core Principle'
-    ),
-    conceptB: normalizeConcept(
-      rawAgent.conceptB,
-      isHe ? 'מושג ב׳' : 'Concept B',
+  const conceptA = normalizeConcept(
+    rawAgent.conceptA,
+    isHe ? 'מושג א׳' : 'Concept A',
+    isHe ? 'מרכיב מרכזי ללמידה' : 'Core Principle'
+  );
+  let conceptB = normalizeConcept(
+    rawAgent.conceptB,
+    isHe ? 'מושג ב׳' : 'Concept B',
+    isHe ? 'מרכיב מערכתי ללמידה' : 'Systemic Principle'
+  );
+
+  // Deterministic Harness Guard: guarantee Concept A and Concept B are never identical
+  const normA = normalizeForDuplicateCheck(conceptA.title);
+  const normB = normalizeForDuplicateCheck(conceptB.title);
+  if (normA && normA === normB) {
+    const altTitle = isHe
+      ? `${conceptB.title} — היבט מערכתי`
+      : `${conceptB.title} — Systems View`;
+    const altSeed = isHe ? `${conceptB.title} השפעה מערכתית` : `${conceptB.title} systems mechanism`;
+    conceptB = normalizeConcept(
+      {
+        ...rawAgent.conceptB,
+        title: altTitle,
+        searchQuery: altSeed,
+      },
+      altTitle,
       isHe ? 'מרכיב מערכתי ללמידה' : 'Systemic Principle'
-    ),
-  };
+    );
+  }
+
+  return { conceptA, conceptB };
 }
 
 function validateSafeMcpUrl(rawUrl: string): string {
@@ -737,8 +753,9 @@ export async function routeViaVisitorModel(
   );
 
   // =========================================================================
-  // STEP 2: Pure JS code cut — delete TOP (question) & BOTTOM (answer) FIRST,
-  // then cut 2 raw sentences (sentenceA, sentenceB) from ONLY what remains.
+  // STEP 2: Hard JS Scissors + Single-Topic Ripple Filter (מנגנון האדוות).
+  // Delete TOP 25% (question) & BOTTOM 35% (direct answer), strip input words,
+  // then distill ONE single underlying conceptual topic from the middle stream.
   // =========================================================================
   const cleanedRaw = rawAnswer.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
   const topCut = Math.floor(cleanedRaw.length * 0.25);
@@ -767,62 +784,101 @@ export async function routeViaVisitorModel(
     strippedMiddle = middleOnly;
   }
 
-  // Now split ONLY the surviving stripped middle into sentences and pick 2 separate sentences
-  const midSentences = strippedMiddle
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 12);
-
-  let sentenceA: string;
-  let sentenceB: string;
-  if (midSentences.length >= 2) {
-    const idxA = Math.floor(Math.random() * midSentences.length);
-    const idxB = (idxA + 1 + Math.floor(Math.random() * (midSentences.length - 1))) % midSentences.length;
-    sentenceA = midSentences[idxA];
-    sentenceB = midSentences[idxB];
-  } else {
-    const half = Math.floor(strippedMiddle.length / 2);
-    sentenceA = strippedMiddle.slice(0, half).trim() || strippedMiddle;
-    sentenceB = strippedMiddle.slice(half).trim() || strippedMiddle;
-  }
-
-  // =========================================================================
-  // STEP 3: TWO COMPLETELY ISOLATED SUB-AGENTS (parallel, zero shared context).
-  // Sub-Agent A sees ONLY sentenceA. Sub-Agent B sees ONLY sentenceB.
-  // Neither sees the original input, neither sees the answer, neither sees the other.
-  // Each asks: "What is this? What 3 age-appropriate paths would I explore?"
-  // =========================================================================
-  const runIsolatedSubAgent = async (sentence: string): Promise<RawAgentConcept & { domain?: AcademicDomain }> => {
-    const subNonce = Math.random().toString(36).slice(2, 8);
-    const subPrompt = `[${subNonce}] You received a single standalone text fragment.
-Look at it fresh and decide: what is this concept, and what 3 external ways would a learner at age tier "${ageProfile}" explore it (1: read, 2: video, 3: practice)?
-Write all text in ${langLabel}. Do NOT use question marks (? or ؟).
+  // Distill ONE coherent underlying topic from ONLY the surviving middle fragment
+  let rippleTopic = strippedMiddle;
+  let rippleDomain: AcademicDomain | undefined;
+  try {
+    const topicNonce = Math.random().toString(36).slice(2, 8);
+    const topicPrompt = `[${topicNonce}] You received a middle text fragment (with no question and no conclusion).
+Distill ONE single underlying conceptual topic from this fragment so two independent learners can explore two different facets of it like concentric ripples.
+Write in ${langLabel}. Do NOT use question marks (? or ؟). Do NOT invent a final answer.
 Return ONLY valid JSON:
 {
   "domain": "math | physics | biology | earth_space | history_geo | cs_tech | general",
-  "title": "2-4 crisp words naming this concept in ${langLabel}",
-  "tag": "2-3 neutral words in ${langLabel}",
-  "searchQuery": "clean short search query",
+  "topic": "3-6 words naming ONE core conceptual topic in ${langLabel}",
+  "context": "1-2 neutral sentences describing this topic's conceptual territory in ${langLabel}"
+}`;
+    const topicRaw = await callVisitorChatTurn(
+      endpoint,
+      headers,
+      model,
+      topicPrompt,
+      strippedMiddle,
+      0.4
+    );
+    const topicJson = extractJsonObject(topicRaw) as {
+      domain?: AcademicDomain;
+      topic?: string;
+      context?: string;
+    };
+    if (topicJson?.domain && VALID_DOMAINS.includes(topicJson.domain)) {
+      rippleDomain = topicJson.domain;
+    }
+    const cleanTopic = stripSocraticPunctuation(String(topicJson?.topic || ''));
+    const cleanContext = stripSocraticPunctuation(String(topicJson?.context || ''));
+    if (cleanTopic) {
+      rippleTopic = cleanContext ? `${cleanTopic} — ${cleanContext}` : cleanTopic;
+    }
+  } catch {
+    // Fallback cleanly to the stripped middle text if topic distillation fails
+    rippleTopic = strippedMiddle;
+  }
+
+  // =========================================================================
+  // STEP 3: TWO ISOLATED SUB-AGENTS ON THE SAME SINGLE TOPIC (Ripples).
+  // Both Sub-Agent A and Sub-Agent B see ONLY `rippleTopic` (zero question,
+  // zero direct answer, zero history). Each makes an independent choice of
+  // a specific facet/sub-angle inside that single topic.
+  // Sub-Agent B receives ONLY a single negative guard (`avoidTitle`) so both
+  // cubes always offer two distinct, non-duplicate perspectives.
+  // =========================================================================
+  const runIsolatedSubAgent = async (
+    topicSeed: string,
+    avoidTitle?: string
+  ): Promise<RawAgentConcept & { domain?: AcademicDomain }> => {
+    const subNonce = Math.random().toString(36).slice(2, 8);
+    const avoidClause = avoidTitle
+      ? `\nIMPORTANT: Another explorer already chose "${avoidTitle}". Choose a distinctly different facet, mechanism, or angle within this same topic — do NOT repeat or paraphrase "${avoidTitle}".`
+      : '';
+    const subPrompt = `[${subNonce}] You received ONE standalone conceptual topic.
+Choose ONE sharp, curiosity-sparking sub-concept or angle inside this topic for a learner at age tier "${ageProfile}".${avoidClause}
+Write all text in ${langLabel}. Do NOT use question marks (? or ؟). Do NOT give a final answer or lecture.
+Return ONLY valid JSON:
+{
+  "domain": "math | physics | biology | earth_space | history_geo | cs_tech | general",
+  "title": "2-4 crisp words naming your chosen sub-concept in ${langLabel}",
+  "tag": "2-3 neutral domain words in ${langLabel}",
+  "searchQuery": "clean 2-5 word academic search query for this sub-concept in ${langLabel}",
   "channels": [
-    { "type": "read", "title": "short reading label in ${langLabel}", "url": "https://...", "desc": "3-6 keywords in ${langLabel}" },
-    { "type": "video", "title": "short video label in ${langLabel}", "url": "https://www.youtube.com/results?search_query=...", "desc": "3-6 keywords in ${langLabel}" },
-    { "type": "practice", "title": "short practice label in ${langLabel}", "url": "https://...", "desc": "3-6 keywords in ${langLabel}" }
+    { "type": "read", "title": "short reading label in ${langLabel}", "desc": "3-6 neutral keywords in ${langLabel}" },
+    { "type": "video", "title": "short video label in ${langLabel}", "desc": "3-6 neutral keywords in ${langLabel}" },
+    { "type": "practice", "title": "short practice label in ${langLabel}", "desc": "3-6 neutral keywords in ${langLabel}" }
   ]
 }`;
-    const raw = await callVisitorChatTurn(endpoint, headers, model, subPrompt, sentence, 0.85);
+    const raw = await callVisitorChatTurn(
+      endpoint,
+      headers,
+      model,
+      subPrompt,
+      topicSeed,
+      avoidTitle ? 0.65 : 0.55
+    );
     return extractJsonObject(raw) as RawAgentConcept & { domain?: AcademicDomain };
   };
 
-  const subA = await runIsolatedSubAgent(sentenceA);
-  const subB = await runIsolatedSubAgent(sentenceB);
+  const subA = await runIsolatedSubAgent(rippleTopic);
+  const subB = await runIsolatedSubAgent(
+    rippleTopic,
+    subA?.title ? stripSocraticPunctuation(String(subA.title)) : undefined
+  );
 
   const parsed: RawAgentResponse = {
-    domain: subA.domain || subB.domain,
+    domain: rippleDomain || subA.domain || subB.domain,
     conceptA: subA,
     conceptB: subB,
   };
 
-  // STEP 4: Enforce age-safe URLs & return — zero state retained.
+  // STEP 4: Deterministic Harness (404-proof curated URLs, anti-duplicate, anti-Socratic) — zero state retained.
   return sanitizeBoardPayload(parsed, ageProfile, language);
 }
 

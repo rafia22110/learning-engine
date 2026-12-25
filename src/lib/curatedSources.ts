@@ -606,6 +606,18 @@ export function enforceAgeSafeUrl(
 
   const host = parsed.hostname.toLowerCase();
 
+  // Deterministic 404-proof Harness: only allow verified search/query endpoints on trusted
+  // search/educational hosts; reject hallucinated deep-page slugs that cause HTTP 404s.
+  const isVerifiedSearchUrl =
+    (host.includes('google.com') && (parsed.pathname.startsWith('/search') || parsed.pathname.startsWith('/scholar')) && Boolean(parsed.searchParams.get('q'))) ||
+    (host.includes('youtube.com') && parsed.pathname.startsWith('/results') && Boolean(parsed.searchParams.get('search_query'))) ||
+    (host.includes('wikipedia.org') && parsed.pathname.includes('index.php') && Boolean(parsed.searchParams.get('search'))) ||
+    (host.includes('phet.colorado.edu') && parsed.pathname.includes('/search') && Boolean(parsed.searchParams.get('q')));
+
+  if (!isVerifiedSearchUrl) {
+    return fallbackSpec.url;
+  }
+
   if (ageProfile === 'elementary') {
     if (host.includes('wikipedia.org') || host.includes('scholar.google')) {
       return fallbackSpec.url;
