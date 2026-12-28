@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learning Router | Explore a question without giving away the answer</title>
+<meta name="description" content="See how Learning Router turns a question into two concepts with reading, video and practice for each. Watch a real example and try it with your own question.">
+<link rel="canonical" href="https://learning-engine-beta.vercel.app/learn.html">
+<link rel="alternate" hreflang="en" href="https://learning-engine-beta.vercel.app/learn.html">
+<link rel="alternate" hreflang="he" href="https://learning-engine-beta.vercel.app/learn-he.html">
+<link rel="alternate" hreflang="x-default" href="https://learning-engine-beta.vercel.app/learn.html">
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/learn.css">
+<meta property="og:title" content="Learning Router | Explore a question without giving away the answer">
+<meta property="og:description" content="See how Learning Router turns a question into two concepts with reading, video and practice for each. Watch a real example and try it with your own question.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://learning-engine-beta.vercel.app/learn.html">
+<meta property="og:image" content="https://learning-engine-beta.vercel.app/board.jpg">
+<script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "Learning Router | Explore a question without giving away the answer",
+  "description": "See how Learning Router turns a question into two concepts with reading, video and practice for each. Watch a real example and try it with your own question.",
+  "inLanguage": "en",
+  "url": "https://learning-engine-beta.vercel.app/learn.html",
+  "about": {
+    "@type": "WebApplication",
+    "name": "Learning Router",
+    "url": "https://learning-engine-beta.vercel.app/",
+    "applicationCategory": "EducationalApplication",
+    "operatingSystem": "Web browser",
+    "author": {
+      "@type": "Person",
+      "name": "Rafael"
+    }
+  }
+}</script>
+</head>
+<body>
+<header>
+<div class="brand" dir="ltr"><svg viewBox="0 0 64 48" aria-hidden="true" fill="none" stroke-width="5"><path stroke="#62f0da" d="M6 24C32 24 28 7 56 7"/><path stroke="#b8a3ff" d="M6 24C32 24 28 41 56 41"/><circle cx="6" cy="24" r="6" fill="white"/><circle cx="56" cy="7" r="6" fill="#62f0da"/><circle cx="56" cy="41" r="6" fill="#b8a3ff"/></svg>Learning Router</div>
+<a href="/learn-he.html" lang="he">עברית</a>
+</header>
+<main>
+<section class="split">
+<div>
+<small>Independent learning with AI</small>
+<h1>One question.<br><em>Two ways in.</em></h1>
+<p>Ask a question. Learning Router gives you two concepts to explore and a choice of reading, video or practice for each. You decide how they fit together.</p>
+<nav class="actions"><a class="button" href="/">Open Learning Router</a><a href="#demo">Watch the demo</a></nav>
+</div>
+<aside class="example">
+<small>From the demo · Middle / High School</small>
+<blockquote>“The more of me there is, the less you see. What am I?”</blockquote>
+<svg class="fork" viewBox="0 0 240 68" preserveAspectRatio="none" fill="none" stroke-width="2" aria-hidden="true"><path d="M120 10 C120 53 4 14 4 68" stroke="#62f0da"/><path d="M120 10 C120 53 236 14 236 68" stroke="#b8a3ff"/><circle cx="120" cy="10" r="5" fill="white"/></svg>
+<div class="pair"><div><b>A</b>The Purkinje Effect</div><div><b>B</b>Rhodopsin Bleaching</div></div>
+<p>Would you start with how colors look at dusk, or what changes inside your eye?</p>
+</aside>
+</section>
+<section id="demo">
+<small>Screen recording · 17 seconds</small>
+<h2>From a riddle to an experiment</h2>
+<figure><video controls playsinline muted preload="metadata" width="1280" style="height:auto;aspect-ratio:1280/524" aria-describedby="caption" poster="/board.jpg" src="/route.mp4"></video>
+<figcaption id="caption">The learner enters the riddle, clicks Route and picks Adaptation Rate Experiment under Rhodopsin Bleaching. A preview shows the destination before the learner leaves the board. Silent recording with the wait shortened. Results may vary.</figcaption></figure>
+</section>
+<section class="split">
+<div><small>Field notes · Rafael, teacher and creator</small>
+<h2>Even a hint can do too much.</h2>
+<p>I tried a problem about a train and a car. The chatbot started calculating. When I asked it to stop, it suggested what to check next. That was exactly the choice I wanted to leave to my students.</p>
+</div>
+<div><h2>Try your own question</h2>
+<ol>
+<li>Open <strong>AI Model Settings</strong>. On static hosting, connect your own supported model key or a compatible MCP server. The example above works without setup.</li>
+<li>Choose an age group. Try “Why is the pavement hotter than the grass?” and press <strong>Route</strong>.</li>
+<li>Pick one concept. Open a resource and find something you can explain in your own words.</li>
+</ol><a class="button" href="/">Open Learning Router</a></div>
+</section>
+<section><h2>Using the board</h2>
+<details><summary>Does the checkmark mean I got it right?</summary><p>It selects a topic. Check one concept, then press Route to explore it alone or add a question first. Click ✓ again to clear it. The new request uses only what you submit, without a chat transcript.</p></details>
+<details><summary>How does the agent avoid giving hints?</summary><p>In the browser model flow, the app filters an initial response to extract a topic. Two separate model calls explore different aspects of that topic. The board checks the labels and builds resource links. A concept can still suggest an answer. Try the question yourself before using it in class.</p></details>
+<details><summary>Can I use this with a class?</summary><p>Ask pairs to choose different concepts. Give each pair time to find one observation, then compare what each explains. The age setting changes resource choices. External search results can change, so review them before sharing.</p></details>
+<details><summary>Where does my question go?</summary><p>A live request goes to the configured model provider or server. Its data policy applies. Saved settings can include credentials in this browser’s local storage. On shared devices, clear them after use. Leave identifying student information out of questions.</p></details>
+</section>
+</main>
+<footer><span dir="ltr">Rafael · DUPAMAN</span><a href="https://github.com/rafia22110/learning-engine">View the source on GitHub</a><a class="button" href="/">Open Learning Router</a></footer>
+</body></html>

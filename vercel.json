@@ -21,7 +21,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!agent-manifest\\.json|agent-mcp\\.json|site-actions\\.js|.*\\.network\\.json|.*\\.hocon|\\.well-known/|bridge/|networks/|assets/|api/|mcp).*)",
+      "source": "/((?!learn\\.html|learn-he\\.html|learn\\.css|route\\.mp4|board\\.jpg|logo\\.png|robots\\.txt|sitemap\\.xml|agent-manifest\\.json|agent-mcp\\.json|site-actions\\.js|.*\\.network\\.json|.*\\.hocon|\\.well-known/|bridge/|networks/|assets/|api/|mcp).*)",
       "destination": "/index.html"
     }
   ]

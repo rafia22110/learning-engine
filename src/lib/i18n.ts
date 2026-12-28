@@ -148,9 +148,9 @@ export const UI_COPY: Record<UiLocale, UiCopy> = {
     selectConceptBTitle: 'Start a fresh session from Concept B',
     howItWorks: 'How it works',
     howItWorksBodyLead:
-      'Every learning session is fresh and stateless. The question and direct answer are discarded internally, leaving only ',
+      'Select ✓ to include a concept. Press Route to start a fresh request. You get ',
     howItWorksTwoConcepts: '2 concepts',
-    howItWorksMiddle: ' from underlying thought materials and ',
+    howItWorksMiddle: ' and ',
     howItWorksThreeChannels: '3 age-adapted channels',
     howItWorksTail: ' per concept to spark independent curiosity.',
     searchPlaceholder: 'Enter a question or personal insight for a fresh learning session...',
@@ -239,9 +239,9 @@ export const UI_COPY: Record<UiLocale, UiCopy> = {
     selectConceptBTitle: 'סשן חדש מתוך מושג ב׳',
     howItWorks: 'איך זה עובד?',
     howItWorksBodyLead:
-      'כל סשן למידה הוא חדש וללא תיעוד. השאלה והתשובה נמחקות פנימית, ונשארים רק ',
+      'סמנו ✓ כדי לצרף מושג. לחצו על ״פרק״ כדי להתחיל בקשה חדשה. תקבלו ',
     howItWorksTwoConcepts: '2 מושגים',
-    howItWorksMiddle: ' מחומרי המחשבה ו-',
+    howItWorksMiddle: ' ו־',
     howItWorksThreeChannels: '3 ערוצי למידה',
     howItWorksTail: ' מותאמי גיל לפיתוח סקרנות.',
     searchPlaceholder: 'הזן שאלה או תובנה אישית לסשן למידה חדש...',
