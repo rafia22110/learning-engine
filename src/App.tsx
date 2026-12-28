@@ -222,7 +222,7 @@ export default function App() {
   );
 
   /**
-   * Stateless routing: every input or checkmark click runs the real Silent-Reasoning Learning Agent
+   * Stateless routing: each submitted query runs the real Silent-Reasoning Learning Agent
    * as a completely fresh session (zero word-chopping fallback, zero history).
    */
   const runFreshSessionRouting = useCallback(
@@ -702,7 +702,13 @@ export default function App() {
       <footer className="w-full px-4 sm:px-8 pb-5 pt-2 z-20">
         <div className="max-w-4xl mx-auto flex flex-col gap-3">
           {/* Help Tooltip Row */}
-          <div className="flex justify-center">
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href={isRtl ? '/learn-he.html' : '/learn.html'}
+              className="text-sm text-sky-300 underline underline-offset-4 hover:text-white"
+            >
+              {isRtl ? 'הדגמה ומדריך' : 'Demo & guide'}
+            </a>
             <div
               tabIndex={0}
               className="tooltip-wrap relative inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 cursor-help transition-colors outline-none"

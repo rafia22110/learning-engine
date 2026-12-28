@@ -1,18 +1,22 @@
-# Learning Router — מנוע ניתוב למידה
+# Learning Router | מנוע ניתוב למידה
 
-An Open Agentic Web learning engine complying with the [`cognizant-ai-labs/agentic-web`](https://github.com/cognizant-ai-labs/agentic-web) specification and hosting a native **Model Context Protocol (MCP)** Streamable HTTP server (`/mcp`).
+[Open the board](https://learning-engine-beta.vercel.app/) · [See a recorded example](public/learn.html) · [מדריך בעברית](public/learn-he.html)
 
-## Philosophy: Learn How to Learn (Zero Offloading)
+Learning Router is a bilingual learning board for students and teachers. Each submitted question leads to two concepts. Each concept offers reading, video and practice options adapted to the selected age group. The learner decides what connects them.
 
-Learning Router blocks AI answer-offloading and develops genuine curiosity:
-- **Zero chat feed, zero conversational bubbles, zero Socratic hints, zero lecturing, and zero history.**
-- Every input or checkmark (`✓`) click starts a **brand-new stateless session** (`store: false`).
-- Internally, the **Silent-Reasoning Learning Agent** analyzes the curiosity behind the input, identifies underlying scientific/conceptual principles (thought materials), **completely discards both the opening question and the direct answer**, and outputs strictly:
-  - **2 symmetric central concept cubes** (`conceptA` and `conceptB`), each with a checkmark (`✓`) button to launch a fresh session from that concept.
-  - **3 age-adapted external learning channel cards flanking each cube**:
-    1. `read` — Curated age-safe reading (kid-safe educational portals for Elementary, school-level sources for Middle/High School, deep references for Adult)
-    2. `video` — Age-filtered educational YouTube search
-    3. `practice` — Age-adapted hands-on channel (`Game` for Elementary, `Simulation` for Middle/High School, `Academic Research` for Adult)
+## Try the recorded example
+
+1. Open the [English guide](https://learning-engine-beta.vercel.app/learn.html) or [Hebrew guide](https://learning-engine-beta.vercel.app/learn-he.html) to watch the edited screen recording without a model key. For local testing, use the same paths on your development server.
+2. To run a live question, open **AI Model Settings** and configure a connection as described below.
+3. Select Middle / High School. Enter “The more of me there is, the less you see. What am I?” and press **Route** (פרק).
+4. In the recording, the board offers **The Purkinje Effect** and **Rhodopsin Bleaching**. Open a channel to preview its destination. Model output and external results vary.
+5. Select ✓ to include a concept in the next request. Select it again to clear it. Route accepts a question alone, a selected concept alone, or both. It sends a fresh request without replaying a chat transcript.
+
+## Design and limits
+
+Rafael, a teacher, tested a chatbot with a train-and-car problem. Even after he interrupted the calculation, the bot suggested the next steps. This prototype leaves that decision to the learner. The interface aims to withhold solutions and leading prompts. A generated label may still suggest an answer. Review external materials before class.
+
+The browser model path filters initial text, derives a topic, and asks for two facets separately. The board normalizes labels and prepares learning channels. See [routing](src/lib/agenticRouter.ts), [source selection](src/lib/curatedSources.ts) and [board controls](src/App.tsx). The published network describes a four-role design. The execution path depends on the connection and host.
 
 ## Languages
 
@@ -24,12 +28,12 @@ Learning Router blocks AI answer-offloading and develops genuine curiosity:
 
 | File / Endpoint | Role |
 | --- | --- |
-| `/mcp` | Native stateless MCP JSON-RPC 2.0 Streamable HTTP server (`initialize`, `tools/list`, `tools/call` for `route_learning_concepts` and `list_curated_sources`). |
+| `/mcp` | When running the Express host, stateless MCP JSON-RPC 2.0 Streamable HTTP server (`initialize`, `tools/list`, `tools/call` for `route_learning_concepts` and `list_curated_sources`). |
 | `/agent-manifest.json` | Machine-readable site manifest declaring policies, MCP endpoint, BYOK providers, locales, and site actions. |
 | `/.well-known/agent-manifest.json` | Decentralized `.well-known` discovery pointer. |
 | `/site-actions.js` | Browser-native `website_*` action registry wired directly to `window.renderResearchBoard(payload)`. |
 | `/networks/research_router.hocon` | HOCON agent network source enforcing the silent-reasoning anti-offloading directive. |
-| `/networks/research_router.network.json` | Compiled resolved network JSON for browser agent runtimes. |
+| `/research_router_multiagent.network.json` | Network JSON referenced by the public manifest. |
 
 ## Programmatic Board API (`window.renderResearchBoard`)
 
@@ -58,12 +62,13 @@ window.renderResearchBoard({
 });
 ```
 
-## Model Connection Options (`⚙ AI Model Settings`)
+## Model connection options
 
-Click **⚙ AI Model Settings** in the top bar to connect directly from the browser (zero backend cost for static deployments):
-1. **MCP (Model Context Protocol)** — Connect any Streamable HTTP MCP server (no API key required) or copy this app's `/mcp` URL into Claude, Cursor, or another MCP client.
-2. **OpenRouter / Otari (BYOK)** — Paste a personal OpenAI-compatible API key stored solely in `localStorage`.
-3. **Built-in Server Agent** — When deployed with Express (`server.ts`) and `GEMINI_API_KEY`, `/api/route-learning` and `/mcp` work out of the box.
+- **Static hosting** serves the board, guides, network files and browser actions. Use your own Otari, OpenRouter or Perplexity credentials, or a compatible remote MCP endpoint that allows browser requests. The static bundle does not provide a public MCP server.
+- **Express** provides POST /api/route-learning and /mcp. Configure a server-side GEMINI_API_KEY for server model calls. The client attempts the local route on localhost before direct provider fallback. Verify which server handles it.
+- **Optional Python service** lives in [agent-ag2](agent-ag2/). Check its [pipeline](agent-ag2/pipeline.py) and [server](agent-ag2/server.py) for the actual implementation. A separate package description does not establish which service a deployment runs.
+
+Saved model settings can include API keys and MCP credentials in localStorage. A request goes to the selected provider or configured backend. Check its retention terms. Use trusted endpoints and clear credentials on shared devices. Never commit keys or put them in links.
 
 ## Development & Deployment
 
@@ -73,3 +78,7 @@ npm run dev       # Local Express + Vite dev server on port 3000
 npm run build     # Production Vite bundle -> dist/
 npm start         # Production Express server serving dist/, /api/*, and /mcp
 ```
+
+## Product guide maintenance
+
+Read [AGENTS.md](AGENTS.md) for the publishing checklist. The two static guides, stylesheet, recorded demo, poster, robots file and sitemap live under public/. Review the production origin in those files and index.html if the domain changes.
